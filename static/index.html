@@ -1,0 +1,1938 @@
+<!doctype html>
+<html lang="en" data-theme="next">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DGX Spark · NeXT Monitor</title>
+<style>
+  :root, [data-theme="next"] {
+    --desk: #b7bcc3;
+    --desk-solid: #b7bcc3;
+    --win-bg: #dfe1e5;
+    --win-bg-2: #d3d6db;
+    --well: #ffffff;
+    --well-2: #f5f6f8;
+    --frame: #1b1e22;
+    --titlebar: #1f2328;
+    --titlebar-fg: #f4f5f7;
+    --titlebar-sub: #9ca3af;
+    --bevel-hi: #ffffff;
+    --bevel-lo: #7c828b;
+    --bevel-mid: #aeb3bc;
+    --line: #c6cbd2;
+    --text: #14171a;
+    --text-2: #4b525c;
+    --text-3: #717984;
+    --btn-bg: #e5e7ea;
+    --btn-hover: #eef0f2;
+    --btn-active: #cfd3d9;
+    --green: #0d8a55;
+    --green-bg: #e6f6ee;
+    --blue: #1d4ed8;
+    --blue-bg: #e8f0fe;
+    --purple: #6d28d9;
+    --purple-bg: #f1ecfe;
+    --teal: #0f766e;
+    --teal-bg: #e6f7f5;
+    --amber: #b45309;
+    --amber-bg: #fef4e2;
+    --red: #c81e1e;
+    --red-bg: #fdecec;
+    --shadow: 2px 3px 0 rgba(20, 23, 26, 0.18);
+    --radius: 0px;
+    --sans: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+
+  [data-theme="dark"] {
+    --desk: #171a1e;
+    --desk-solid: #171a1e;
+    --win-bg: #22272e;
+    --win-bg-2: #1d2127;
+    --well: #15191e;
+    --well-2: #1a1f26;
+    --frame: #090b0d;
+    --titlebar: #0e1115;
+    --titlebar-fg: #eef1f4;
+    --titlebar-sub: #8b949e;
+    --bevel-hi: #343b45;
+    --bevel-lo: #0e1013;
+    --bevel-mid: #2a3038;
+    --line: #2d343e;
+    --text: #e6ebf0;
+    --text-2: #9ba5b0;
+    --text-3: #6c7783;
+    --btn-bg: #2a3038;
+    --btn-hover: #323a44;
+    --btn-active: #1c2026;
+    --green: #34d399;
+    --green-bg: rgba(52, 211, 153, 0.14);
+    --blue: #60a5fa;
+    --blue-bg: rgba(96, 165, 250, 0.14);
+    --purple: #a78bfa;
+    --purple-bg: rgba(167, 139, 250, 0.15);
+    --teal: #2dd4bf;
+    --teal-bg: rgba(45, 212, 191, 0.14);
+    --amber: #fbbf24;
+    --amber-bg: rgba(251, 191, 36, 0.15);
+    --red: #f87171;
+    --red-bg: rgba(248, 113, 113, 0.15);
+    --shadow: 2px 3px 0 rgba(0, 0, 0, 0.45);
+    --radius: 0px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background: var(--desk);
+    background-color: var(--desk-solid);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.48;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 18px 18px 56px;
+  }
+
+  /* Modern NeXTSTEP Architectural Window */
+  .next-window {
+    background: var(--win-bg);
+    border: 1px solid var(--frame);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .next-titlebar {
+    background: var(--titlebar);
+    color: var(--titlebar-fg);
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid var(--frame);
+    user-select: none;
+  }
+  .tb-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .tb-box {
+    width: 12px;
+    height: 12px;
+    border: 1px solid #6b7280;
+    background: #2b3036;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .tb-box::after {
+    content: "";
+    width: 6px;
+    height: 1px;
+    background: #c7ccd4;
+  }
+  .tb-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tb-sub {
+    font-size: 11px;
+    color: var(--titlebar-sub);
+    font-family: var(--mono);
+    white-space: nowrap;
+  }
+  .next-body {
+    padding: 13px 14px;
+    border-top: 1px solid var(--bevel-hi);
+    border-left: 1px solid var(--bevel-hi);
+    border-right: 1px solid var(--bevel-lo);
+    border-bottom: 1px solid var(--bevel-lo);
+    flex: 1;
+  }
+
+  .well {
+    background: var(--well);
+    border-top: 1px solid var(--bevel-lo);
+    border-left: 1px solid var(--bevel-lo);
+    border-right: 1px solid var(--bevel-hi);
+    border-bottom: 1px solid var(--bevel-hi);
+  }
+
+  /* Top Workspace Header */
+  .workspace-bar {
+    margin-bottom: 16px;
+  }
+  .workspace-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--bevel-hi);
+    border-left: 1px solid var(--bevel-hi);
+    border-right: 1px solid var(--bevel-lo);
+    border-bottom: 1px solid var(--bevel-lo);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  /* Subtle NeXT-inspired 4-tile cube emblem */
+  .next-cube {
+    width: 32px;
+    height: 32px;
+    background: #14171a;
+    border: 1px solid #000;
+    padding: 4px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+    box-shadow: inset 1px 1px 0 #3f4650;
+  }
+  .next-cube span { display: block; font-size: 8.5px; font-weight: 700; line-height: 11px; text-align: center; font-family: var(--mono); }
+  .nc-1 { color: #34d399; }
+  .nc-2 { color: #fbbf24; }
+  .nc-3 { color: #f87171; }
+  .nc-4 { color: #60a5fa; }
+
+  .brand h1 {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--text);
+  }
+  .brand-sub {
+    font-size: 11.5px;
+    color: var(--text-2);
+    font-family: var(--mono);
+  }
+
+  .header-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* Tactile NeXTSTEP Pushbuttons */
+  button {
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    background: var(--btn-bg);
+    color: var(--text);
+    border: 1px solid var(--frame);
+    box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+    cursor: pointer;
+    border-radius: 0;
+  }
+  button:hover { background: var(--btn-hover); }
+  button:active {
+    background: var(--btn-active);
+    box-shadow: inset 1px 1px 0 var(--bevel-lo), inset -1px -1px 0 var(--bevel-hi);
+  }
+  button.primary {
+    background: var(--titlebar);
+    color: var(--titlebar-fg);
+    border-color: var(--frame);
+    box-shadow: inset 1px 1px 0 #4b5563, inset -1px -1px 0 #000000;
+  }
+  button.primary:hover { background: #2c3138; color: #ffffff; }
+  button.sm { padding: 3px 8px; font-size: 11px; }
+  button.danger { color: var(--red); }
+
+  /* Tabs */
+  .tabs {
+    display: inline-flex;
+    gap: 4px;
+    margin-bottom: 14px;
+  }
+  .tab {
+    padding: 6px 16px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: var(--win-bg-2);
+    color: var(--text-2);
+    border: 1px solid var(--frame);
+    border-radius: 0;
+    box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+  }
+  .tab.active {
+    background: var(--well);
+    color: var(--text);
+    border-color: var(--frame);
+    box-shadow: inset 1px 1px 0 var(--bevel-hi);
+  }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .status-lamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-family: var(--mono);
+    color: var(--text-2);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    border: 1px solid rgba(0, 0, 0, 0.35);
+    display: inline-block;
+  }
+  .dot.off { background: var(--red); }
+
+  /* Layout Grids */
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 880px) {
+    .two-col { grid-template-columns: 1fr; }
+  }
+
+  /* Titlebar Status Pill */
+  .tb-badge {
+    font-size: 10px;
+    font-family: var(--mono);
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 0;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  .tb-badge.online { background: #134e35; color: #a7f3d0; border-color: #34d399; }
+  .tb-badge.offline { background: #5c1919; color: #fecaca; border-color: #f87171; }
+  .tb-badge.active-job { background: #3b1d6e; color: #ddd6fe; border-color: #a78bfa; }
+  .tb-badge.llm-live { background: #143d66; color: #bae6fd; border-color: #38bdf8; }
+
+  /* Metrics Row */
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 540px) {
+    .metrics-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .metric-box {
+    padding: 8px 10px;
+  }
+  .metric-label {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 3px;
+  }
+  .metric-val {
+    font-family: var(--mono);
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.02em;
+  }
+  .metric-val.blue { color: var(--blue); }
+  .metric-val.amber { color: var(--amber); }
+  .metric-val.hot { color: var(--red); }
+  .metric-sub {
+    font-size: 10.5px;
+    font-family: var(--mono);
+    color: var(--text-3);
+    margin-top: 2px;
+  }
+
+  /* Precision Meter Bars */
+  .bar-block { margin-bottom: 12px; }
+  .bar-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-2);
+    margin-bottom: 5px;
+  }
+  .bar-header span.mono { font-family: var(--mono); color: var(--text); }
+  .bar-track {
+    height: 10px;
+    background: var(--well);
+    border-top: 1px solid var(--bevel-lo);
+    border-left: 1px solid var(--bevel-lo);
+    border-right: 1px solid var(--bevel-hi);
+    border-bottom: 1px solid var(--bevel-hi);
+    position: relative;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    background: #5b6778;
+    transition: width 0.35s ease;
+  }
+  .bar-fill.gpu-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    background: var(--blue);
+    opacity: 0.85;
+  }
+  .bar-fill.purple-fill { background: var(--purple); }
+  .bar-fill.blue-fill { background: var(--blue); }
+  .bar-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 5px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--text-2);
+    flex-wrap: wrap;
+  }
+
+  /* Section label */
+  .section-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-2);
+    margin: 0 0 7px;
+  }
+
+  /* Workloads */
+  .workload-list { display: flex; flex-direction: column; gap: 7px; }
+  .workload-item {
+    padding: 8px 10px;
+  }
+  .workload-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+  .workload-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .workload-title {
+    font-weight: 700;
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workload-detail { font-size: 11.5px; color: var(--text-2); word-break: break-word; }
+  .workload-stats { font-size: 11px; font-family: var(--mono); color: var(--text-3); white-space: nowrap; }
+  .empty-state {
+    padding: 13px;
+    color: var(--text-3);
+    font-size: 12px;
+    text-align: center;
+  }
+
+  /* Category Pills */
+  .pill {
+    display: inline-block;
+    font-size: 10px;
+    font-family: var(--mono);
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 1px 6px;
+    border: 1px solid currentColor;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
+  }
+  .pill.llm { color: var(--blue); background: var(--blue-bg); }
+  .pill.video { color: var(--purple); background: var(--purple-bg); }
+  .pill.image { color: var(--teal); background: var(--teal-bg); }
+  .pill.rl { color: var(--amber); background: var(--amber-bg); }
+  .pill.other { color: var(--text-2); background: var(--well-2); }
+
+  /* Video Pipeline */
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+    margin-bottom: 12px;
+  }
+  .step-node {
+    background: var(--well-2);
+    border-top: 1px solid var(--bevel-hi);
+    border-left: 1px solid var(--bevel-hi);
+    border-right: 1px solid var(--bevel-lo);
+    border-bottom: 1px solid var(--bevel-lo);
+    padding: 5px 4px;
+    text-align: center;
+    font-size: 10px;
+    font-family: var(--mono);
+    color: var(--text-3);
+    font-weight: 700;
+  }
+  .step-node.done {
+    background: var(--green-bg);
+    color: var(--green);
+    border: 1px solid var(--green);
+  }
+  .step-node.current {
+    background: var(--purple);
+    color: #ffffff;
+    border: 1px solid var(--frame);
+  }
+
+  .terminal-log {
+    background: var(--well);
+    border-top: 1px solid var(--bevel-lo);
+    border-left: 1px solid var(--bevel-lo);
+    border-right: 1px solid var(--bevel-hi);
+    border-bottom: 1px solid var(--bevel-hi);
+    padding: 8px 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text);
+    line-height: 1.45;
+    max-height: 110px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin-bottom: 10px;
+  }
+
+  .recent-mini { display: flex; flex-direction: column; gap: 5px; }
+  .recent-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    padding: 5px 8px;
+  }
+  .wf-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .wf-tab {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 8px;
+    background: var(--well-2);
+    color: var(--text-2);
+    border-top: 1px solid var(--bevel-hi);
+    border-left: 1px solid var(--bevel-hi);
+    border-right: 1px solid var(--bevel-lo);
+    border-bottom: 1px solid var(--bevel-lo);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .wf-tab:hover { background: var(--surface); color: var(--text); }
+  .wf-tab.active {
+    background: var(--frame);
+    color: #ffffff;
+    border-color: var(--frame);
+  }
+  .wf-tab .dot-run {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--purple);
+    display: inline-block;
+  }
+  .wf-tab.active .dot-run { background: #c084fc; }
+  .model-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+  .model-chip {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-2);
+    background: var(--well-2);
+    border: 1px solid var(--line);
+    padding: 1px 6px;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .src-tag {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--text-2);
+    background: var(--well-2);
+    border: 1px solid var(--line);
+    padding: 0 4px;
+    margin-left: 4px;
+  }
+
+  /* Charts */
+  .charts-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 860px) {
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+  .chart-box {
+    padding: 10px 12px;
+  }
+  .chart-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .legend {
+    display: flex;
+    gap: 12px;
+    font-size: 11.5px;
+    font-family: var(--mono);
+    color: var(--text-2);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 9px; height: 9px; border: 1px solid rgba(0,0,0,0.3); display: inline-block; }
+  svg.sparkline { width: 100%; height: 105px; display: block; overflow: visible; }
+  svg.mini-spark { width: 100%; height: 52px; display: block; overflow: visible; }
+
+  /* Inputs */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  input, select, textarea {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    padding: 5px 9px;
+    background: var(--well);
+    color: var(--text);
+    border-top: 1px solid var(--bevel-lo);
+    border-left: 1px solid var(--bevel-lo);
+    border-right: 1px solid var(--bevel-hi);
+    border-bottom: 1px solid var(--bevel-hi);
+    outline: none;
+    border-radius: 0;
+  }
+  input:focus, select:focus, textarea:focus {
+    outline: 1px solid var(--frame);
+  }
+
+  /* History Table */
+  .session-row {
+    display: grid;
+    grid-template-columns: 1.8fr 0.9fr 1fr 0.9fr auto;
+    gap: 12px;
+    align-items: center;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--well);
+  }
+  .session-row:last-child { border-bottom: none; }
+  .session-row.head {
+    background: var(--win-bg-2);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-2);
+    padding: 8px 14px;
+  }
+  @media (max-width: 820px) {
+    .session-row.head { display: none; }
+    .session-row { grid-template-columns: 1fr; gap: 6px; }
+  }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--text-2); font-size: 11.5px; }
+  .subtle { color: var(--text-3); font-size: 11px; }
+  .tag-chip {
+    display: inline-block;
+    font-size: 10.5px;
+    font-family: var(--mono);
+    padding: 1px 6px;
+    background: var(--win-bg);
+    border: 1px solid var(--bevel-mid);
+    color: var(--text-2);
+    margin-right: 4px;
+    margin-top: 3px;
+  }
+
+  /* Schedule */
+  .sched-list { display: flex; flex-direction: column; gap: 10px; }
+  .sched-item {
+    background: var(--well);
+    border-top: 1px solid var(--bevel-lo);
+    border-left: 1px solid var(--bevel-lo);
+    border-right: 1px solid var(--bevel-hi);
+    border-bottom: 1px solid var(--bevel-hi);
+    padding: 12px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .sched-item.done { opacity: 0.58; }
+  .sched-main { flex: 1; min-width: 240px; }
+  .sched-title { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sched-meta { margin-top: 4px; font-size: 11.5px; font-family: var(--mono); color: var(--text-2); display: flex; gap: 12px; flex-wrap: wrap; }
+  .sched-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 23, 26, 0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 100%;
+    max-width: 480px;
+  }
+  .form-grid { display: flex; flex-direction: column; gap: 10px; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field label { display: block; font-size: 11px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .field input, .field select, .field textarea { width: 100%; }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- NeXTSTEP Workspace Bar -->
+  <div class="next-window workspace-bar">
+    <div class="workspace-inner">
+      <div class="brand">
+        <div class="next-cube" aria-hidden="true">
+          <span class="nc-1">S</span><span class="nc-2">P</span>
+          <span class="nc-3">G</span><span class="nc-4">B</span>
+        </div>
+        <div>
+          <h1>DGX Spark Monitor</h1>
+          <div class="brand-sub" id="brand-sub">NVIDIA DGX Spark Cluster Monitor</div>
+        </div>
+      </div>
+      <div class="header-controls">
+        <div class="well status-lamp">
+          <span class="dot" id="global-dot"></span>
+          <span id="last-updated">Syncing...</span>
+        </div>
+        <button id="btn-privacy" onclick="togglePrivacy()">Privacy: Off</button>
+        <button id="btn-refresh" onclick="triggerPoll()">Refresh</button>
+        <button id="btn-theme" onclick="toggleTheme()">Dark</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Folder Tabs -->
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="overview" onclick="switchTab('overview')">Overview</button>
+    <button class="tab" data-tab="history" onclick="switchTab('history')">History</button>
+    <button class="tab" data-tab="schedule" onclick="switchTab('schedule')">Schedule</button>
+  </nav>
+
+  <!-- OVERVIEW -->
+  <section id="panel-overview" class="panel active">
+    <div class="two-col" id="nodes-grid"></div>
+    <div class="two-col" id="engines-grid"></div>
+
+    <!-- Hardware Telemetry Window -->
+    <div class="next-window">
+      <div class="next-titlebar">
+        <div class="tb-left">
+          <span class="tb-box"></span>
+          <span class="tb-title">Hardware Telemetry</span>
+        </div>
+        <span class="tb-sub">SQLite 7-day ring</span>
+      </div>
+      <div class="next-body">
+        <div class="charts-toolbar">
+          <div class="legend">
+            <span><i class="swatch" style="background:#0d8a55;"></i>MSI Spark (sp1)</span>
+            <span><i class="swatch" style="background:#1d4ed8;"></i>ASUS Spark (sp2)</span>
+          </div>
+          <select id="chart-hours" onchange="loadMetrics()">
+            <option value="1">Last 1 hour</option>
+            <option value="6" selected>Last 6 hours</option>
+            <option value="24">Last 24 hours</option>
+            <option value="72">Last 3 days</option>
+          </select>
+        </div>
+        <div class="charts-grid">
+          <div class="well chart-box">
+            <div class="chart-title"><span>GPU Temperature</span><span class="subtle mono">°C</span></div>
+            <svg class="sparkline" id="chart-temp" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>GPU Utilization</span><span class="subtle mono">%</span></div>
+            <svg class="sparkline" id="chart-util" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>Unified RAM Used</span><span class="subtle mono">GiB</span></div>
+            <svg class="sparkline" id="chart-ram" viewBox="0 0 320 105"></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="panel-history" class="panel">
+    <div class="next-window">
+      <div class="next-titlebar">
+        <div class="tb-left">
+          <span class="tb-box"></span>
+          <span class="tb-title">Experiment &amp; Model History</span>
+        </div>
+        <span class="tb-sub">auto-tracked + manual notes</span>
+      </div>
+      <div class="next-body">
+        <div class="toolbar">
+          <div class="filters">
+            <select id="hist-node" onchange="loadSessions()">
+              <option value="">All Sparks</option>
+              <option value="sp1">MSI Spark (sp1)</option>
+              <option value="sp2">ASUS Spark (sp2)</option>
+            </select>
+            <select id="hist-cat" onchange="loadSessions()">
+              <option value="">All Categories</option>
+              <option value="llm">LLM</option>
+              <option value="video">Video</option>
+              <option value="image">Image</option>
+              <option value="rl">RL Training</option>
+              <option value="other">Other</option>
+            </select>
+            <input id="hist-q" type="search" placeholder="Filter model, engine, notes..." oninput="debounceSessions()" />
+          </div>
+          <button class="primary" onclick="openSessionModal()">+ Log Experiment</button>
+        </div>
+        <div class="well" id="sessions-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCHEDULE -->
+  <section id="panel-schedule" class="panel">
+    <div class="next-window">
+      <div class="next-titlebar">
+        <div class="tb-left">
+          <span class="tb-box"></span>
+          <span class="tb-title">Experiment Schedule</span>
+        </div>
+        <span class="tb-sub">upcoming runs</span>
+      </div>
+      <div class="next-body">
+        <div class="toolbar">
+          <div class="muted">Plan upcoming LLM hosts, ComfyUI renders, and Isaac / MuJoCo RL runs.</div>
+          <button class="primary" onclick="openScheduleModal()">+ Plan Experiment</button>
+        </div>
+        <div class="sched-list" id="schedules-list"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Session Modal -->
+<div class="modal-backdrop" id="session-modal">
+  <div class="next-window modal">
+    <div class="next-titlebar">
+      <div class="tb-left"><span class="tb-box"></span><span class="tb-title" id="session-modal-title">Log Experiment</span></div>
+      <button class="sm" onclick="closeModals()">×</button>
+    </div>
+    <div class="next-body">
+      <input type="hidden" id="sm-id" />
+      <div class="form-grid">
+        <div class="field">
+          <label>Title / Model / Run Name</label>
+          <input id="sm-title" placeholder="e.g. IsaacLab Anymal-D PPO v3 or Qwen4-35B FP8" />
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label>Node</label>
+            <select id="sm-node">
+              <option value="sp1">MSI Spark (sp1)</option>
+              <option value="sp2">ASUS Spark (sp2)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Category</label>
+            <select id="sm-category">
+              <option value="llm">LLM</option>
+              <option value="video">Video</option>
+              <option value="image">Image</option>
+              <option value="rl">RL Training</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label>Engine</label>
+            <input id="sm-engine" placeholder="vLLM, TensorFold, ComfyUI, Isaac, MuJoCo" />
+          </div>
+          <div class="field">
+            <label>Status</label>
+            <select id="sm-status">
+              <option value="completed">Completed</option>
+              <option value="running">Running</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Tags (comma separated)</label>
+          <input id="sm-tags" placeholder="fp8, baseline, video-1344x768" />
+        </div>
+        <div class="field">
+          <label>Notes / Findings</label>
+          <textarea id="sm-notes" rows="3" placeholder="Outcome, throughput, hyperparams..."></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button onclick="closeModals()">Cancel</button>
+        <button class="primary" onclick="saveSession()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Schedule Modal -->
+<div class="modal-backdrop" id="schedule-modal">
+  <div class="next-window modal">
+    <div class="next-titlebar">
+      <div class="tb-left"><span class="tb-box"></span><span class="tb-title" id="schedule-modal-title">Plan Experiment</span></div>
+      <button class="sm" onclick="closeModals()">×</button>
+    </div>
+    <div class="next-body">
+      <input type="hidden" id="sch-id" />
+      <div class="form-grid">
+        <div class="field">
+          <label>Experiment / Task Title</label>
+          <input id="sch-title" placeholder="e.g. MuJoCo humanoid policy sweep" />
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label>Target Spark</label>
+            <select id="sch-node">
+              <option value="sp1">MSI Spark (sp1)</option>
+              <option value="sp2">ASUS Spark (sp2)</option>
+              <option value="both">Both Sparks</option>
+              <option value="any">Either Spark</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Category</label>
+            <select id="sch-category">
+              <option value="llm">LLM</option>
+              <option value="video">Video</option>
+              <option value="image">Image</option>
+              <option value="rl">RL Training</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label>Planned Start</label>
+            <input id="sch-start" type="datetime-local" />
+          </div>
+          <div class="field">
+            <label>Est. Hours</label>
+            <input id="sch-hours" type="number" step="0.5" min="0.5" value="2" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label>Est. RAM (GiB)</label>
+            <input id="sch-mem" type="number" step="1" min="0" max="240" value="64" />
+          </div>
+          <div class="field">
+            <label>Status</label>
+            <select id="sch-status">
+              <option value="planned">Planned</option>
+              <option value="in_progress">In Progress</option>
+              <option value="done">Done</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Notes</label>
+          <textarea id="sch-notes" rows="3" placeholder="Dataset, checkpoint, goal..."></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button onclick="closeModals()">Cancel</button>
+        <button class="primary" onclick="saveSchedule()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentTab = 'overview';
+let lastPollTs = 0;
+let nodesCache = [];
+let sessionsCache = [];
+let schedulesCache = [];
+let searchTimer = null;
+let privacyMode = localStorage.getItem('spark_privacy') === '1';
+let selectedVideoSource = 'auto';
+let brandSubtitle = 'NVIDIA DGX Spark Cluster Monitor';
+let overviewEtag = '';
+
+function selectVideoSource(src) {
+  selectedVideoSource = src;
+  if (nodesCache.length) renderEngines(nodesCache);
+}
+
+function maskHost(n) {
+  const viaTag = n.via === 'ts' ? ' · TS' : '';
+  if (!privacyMode) return `${n.hostname} · ${n.ip}${viaTag}`;
+  return (n.id === 'sp1' ? 'spark-01 · 10.x.x.1' : 'spark-02 · 10.x.x.2') + viaTag;
+}
+
+function maskDetail(text) {
+  if (!privacyMode || !text) return text || '';
+  let s = String(text);
+  // Strip prompt after em-dash
+  s = s.replace(/\s+[—-]\s+.+$/, ' · [prompt hidden]');
+  // Mask file paths
+  s = s.replace(/\/[^\s,]+/g, '/[path]');
+  // Mask ports and docker names
+  s = s.replace(/port\s*:\d+/gi, 'port :••••');
+  s = s.replace(/docker:[^\s·]+/gi, 'docker:[hidden]');
+  return s;
+}
+
+function maskJobTitle(title, category) {
+  if (!privacyMode) return title;
+  if (category === 'video' || category === 'image') return `${category.toUpperCase()} Job [masked]`;
+  return title;
+}
+
+function applyPrivacyUI() {
+  const btn = document.getElementById('btn-privacy');
+  if (btn) {
+    btn.textContent = privacyMode ? 'Privacy: On' : 'Privacy: Off';
+    btn.classList.toggle('primary', privacyMode);
+  }
+  const sub = document.getElementById('brand-sub');
+  if (sub) {
+    sub.textContent = privacyMode
+      ? 'spark-01 · spark-02 · [masked]'
+      : brandSubtitle;
+  }
+}
+
+function togglePrivacy() {
+  privacyMode = !privacyMode;
+  localStorage.setItem('spark_privacy', privacyMode ? '1' : '0');
+  applyPrivacyUI();
+  if (nodesCache.length) {
+    renderNodes(nodesCache);
+    renderEngines(nodesCache);
+  }
+  if (currentTab === 'history') renderSessions();
+  if (currentTab === 'schedule') renderSchedules();
+}
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function fmtGiB(mib) {
+  if (mib == null || isNaN(mib)) return '—';
+  return (mib / 1024).toFixed(1) + ' GiB';
+}
+
+function fmtCompact(n) {
+  if (n == null || isNaN(n)) return '—';
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return String(n);
+}
+
+function fmtSec(sec) {
+  if (sec == null || isNaN(sec)) return '—';
+  sec = Math.max(0, Math.floor(sec));
+  if (sec < 60) return sec + 's';
+  if (sec < 3600) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+  return Math.floor(sec / 3600) + 'h ' + Math.floor((sec % 3600) / 60) + 'm';
+}
+
+function fmtDuration(startTs, endTs) {
+  if (!startTs) return '—';
+  return fmtSec((endTs || Math.floor(Date.now() / 1000)) - startTs);
+}
+
+function fmtTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function nodeLabel(id) {
+  if (id === 'sp1') return 'MSI Spark (sp1)';
+  if (id === 'sp2') return 'ASUS Spark (sp2)';
+  if (id === 'both') return 'Both Sparks';
+  return 'Either Spark';
+}
+
+function tempClass(t) {
+  if (t == null) return '';
+  if (t >= 80) return 'hot';
+  if (t >= 68) return 'amber';
+  return '';
+}
+
+// Theme (default = NeXTSTEP light gray)
+function applyTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  document.getElementById('btn-theme').textContent = t === 'dark' ? 'NeXT Light' : 'Dark';
+  localStorage.setItem('spark_theme_v3', t);
+}
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'next';
+  applyTheme(cur === 'next' ? 'dark' : 'next');
+}
+applyTheme(localStorage.getItem('spark_theme_v3') || 'next');
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
+  document.querySelectorAll('.panel').forEach(el => el.classList.toggle('active', el.id === 'panel-' + tab));
+  if (tab === 'history') loadSessions();
+  if (tab === 'schedule') loadSchedules();
+  if (tab === 'overview') { loadOverview(); loadMetrics(); }
+}
+
+async function loadOverview(force = false) {
+  try {
+    const headers = (!force && overviewEtag) ? { 'If-None-Match': overviewEtag } : {};
+    const res = await fetch('/api/overview', { headers });
+    if (res.status === 304) {
+      updateFreshness();
+      return;
+    }
+    const newEtag = res.headers.get('ETag');
+    if (newEtag) overviewEtag = newEtag;
+    const data = await res.json();
+    if (data.brand_subtitle && data.brand_subtitle !== brandSubtitle) {
+      brandSubtitle = data.brand_subtitle;
+      applyPrivacyUI();
+    }
+    lastPollTs = data.last_poll_ts || 0;
+    updateFreshness();
+    const nodes = data.nodes || [];
+    nodesCache = nodes;
+    renderNodes(nodes);
+    renderEngines(nodes);
+  } catch (e) {
+    document.getElementById('last-updated').textContent = 'Connection error';
+    document.getElementById('global-dot').className = 'dot off';
+  }
+}
+
+function updateFreshness() {
+  const dot = document.getElementById('global-dot');
+  const el = document.getElementById('last-updated');
+  if (!lastPollTs) { el.textContent = 'Syncing...'; return; }
+  const age = Math.max(0, Math.floor(Date.now() / 1000) - lastPollTs);
+  dot.className = age > 60 ? 'dot off' : 'dot';
+  el.textContent = age < 3 ? 'Live · just now' : `Live · ${age}s ago`;
+}
+
+function renderNodes(nodes) {
+  const grid = document.getElementById('nodes-grid');
+  grid.innerHTML = nodes.map(n => {
+    const memTotal = n.memory.total_mib || 1;
+    const memUsed = n.memory.used_mib || 0;
+    const gpuMem = n.gpu.mem_mib || 0;
+    const memPct = Math.min(100, (memUsed / memTotal) * 100);
+    const gpuPct = Math.min(100, (gpuMem / memTotal) * 100);
+    const diskStr = n.disk && n.disk.used_pct != null ? `${n.disk.used_gb}/${n.disk.total_gb}G (${n.disk.used_pct}%)` : '—';
+
+    const workloadsHtml = (n.workloads && n.workloads.length)
+      ? n.workloads.map(w => `
+          <div class="well workload-item">
+            <div class="workload-top">
+              <div class="workload-left">
+                <span class="pill ${esc(w.category)}">${esc(w.category)}</span>
+                <span class="workload-title" title="${esc(maskJobTitle(w.title, w.category))}">${esc(maskJobTitle(w.title, w.category))}</span>
+              </div>
+              <div class="workload-stats">
+                ${esc(w.engine)}${w.gpu_mem_mib > 0 ? ' · GPU ' + fmtGiB(w.gpu_mem_mib) : ''}${w.elapsed ? ' · ' + esc(w.elapsed) : ''}
+              </div>
+            </div>
+            <div class="workload-detail">${esc(maskDetail(w.detail))}</div>
+          </div>
+        `).join('')
+      : `<div class="well empty-state">${n.online ? 'Idle — no active LLM, media, or RL jobs detected' : esc(privacyMode ? 'Node unreachable' : (n.error || 'Node unreachable'))}</div>`;
+
+    return `
+      <div class="next-window">
+        <div class="next-titlebar">
+          <div class="tb-left">
+            <span class="tb-box"></span>
+            <span class="tb-title">${esc(n.name)}</span>
+            <span class="tb-sub">${esc(maskHost(n))}</span>
+          </div>
+          <span class="tb-badge ${n.online ? 'online' : 'offline'}">${n.online ? 'ONLINE' : 'OFFLINE'}</span>
+        </div>
+        <div class="next-body">
+          <div class="metrics-row">
+            <div class="well metric-box">
+              <div class="metric-label">GPU Temp</div>
+              <div class="metric-val ${tempClass(n.gpu.temp)}">${n.gpu.temp != null ? n.gpu.temp.toFixed(0) + '°C' : '—'}</div>
+              <div class="metric-sub">CPU ${n.cpu_temp != null ? n.cpu_temp.toFixed(0) + '°C' : '—'}</div>
+            </div>
+            <div class="well metric-box">
+              <div class="metric-label">GPU Util</div>
+              <div class="metric-val">${n.gpu.util != null ? n.gpu.util.toFixed(0) + '%' : '—'}</div>
+              <div class="metric-sub">${n.gpu.clock != null ? n.gpu.clock.toFixed(0) + ' MHz' : 'GB10'}</div>
+            </div>
+            <div class="well metric-box">
+              <div class="metric-label">Power</div>
+              <div class="metric-val">${n.gpu.power != null ? n.gpu.power.toFixed(1) + 'W' : '—'}</div>
+              <div class="metric-sub">load ${n.load && n.load[0] != null ? n.load[0].toFixed(2) : '—'}</div>
+            </div>
+            <div class="well metric-box">
+              <div class="metric-label">GPU Alloc</div>
+              <div class="metric-val blue">${gpuMem > 0 ? (gpuMem / 1024).toFixed(1) + 'G' : '0G'}</div>
+              <div class="metric-sub">compute mem</div>
+            </div>
+          </div>
+
+          <div class="bar-block">
+            <div class="bar-header">
+              <span>Unified Memory</span>
+              <span class="mono">${fmtGiB(memUsed)} / ${fmtGiB(n.memory.total_mib)} (${memPct.toFixed(0)}%)</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${memPct.toFixed(1)}%"></div>
+              <div class="bar-fill gpu-layer" style="width:${gpuPct.toFixed(1)}%"></div>
+            </div>
+            <div class="bar-foot">
+              <span>avail ${fmtGiB(n.memory.avail_mib)} · swap ${fmtGiB(n.memory.swap_used_mib)}</span>
+              <span>disk ${diskStr}</span>
+              <span>up ${esc(n.uptime || '—')}</span>
+            </div>
+          </div>
+
+          <div class="section-label">Active Models &amp; Jobs (${(n.workloads || []).length})</div>
+          <div class="workload-list">${workloadsHtml}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderMiniSpark(rows, getter, color) {
+  if (!rows || rows.length < 2) {
+    return `<svg class="mini-spark" viewBox="0 0 280 52"><text x="140" y="30" text-anchor="middle" fill="var(--text-3)" font-size="10.5" font-family="var(--mono)">Collecting tok/s...</text></svg>`;
+  }
+  const W = 280, H = 52, pad = 4;
+  const vals = rows.map(r => getter(r) || 0);
+  const maxV = Math.max(10, ...vals);
+  const stepX = (W - pad * 2) / Math.max(1, rows.length - 1);
+  let d = '';
+  vals.forEach((v, i) => {
+    const x = (pad + i * stepX).toFixed(1);
+    const y = (H - pad - (v / maxV) * (H - pad * 2)).toFixed(1);
+    d += (i === 0 ? 'M ' : ' L ') + x + ' ' + y;
+  });
+  return `
+    <svg class="mini-spark" viewBox="0 0 ${W} ${H}">
+      <line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="var(--line)" stroke-width="1" />
+      <path d="${d}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="${W-pad}" y="11" text-anchor="end" fill="var(--text-3)" font-size="9.5" font-family="var(--mono)">peak ${maxV.toFixed(1)} tok/s</text>
+    </svg>
+  `;
+}
+
+function renderEngines(nodes) {
+  const grid = document.getElementById('engines-grid');
+
+  // Video & Media Workflow (Left — under MSI Spark)
+  const vidNode = nodes.find(n => n.video_workflow);
+  const vw = vidNode ? vidNode.video_workflow : null;
+
+  let vidCard = '';
+  if (vw && (vw.current || (vw.instances && vw.instances.length))) {
+    const instances = vw.instances || [];
+    const hasStudio = !!vw.studio_current;
+
+    // Build source tabs: Auto + each ComfyUI instance + Studio
+    const tabItems = [{ id: 'auto', label: 'Auto', running: vw.active }];
+    instances.forEach(inst => {
+      const shortLbl = inst.label ? inst.label.split('/')[0] : `p${inst.port}`;
+      tabItems.push({
+        id: `comfy:${inst.port}`,
+        label: `:${privacyMode ? '••••' : inst.port} ${shortLbl}`,
+        running: inst.active,
+        pending: inst.pending_count || 0,
+      });
+    });
+    if (hasStudio) {
+      const stActive = vw.studio_current && !['done', 'failed', 'error', 'cancelled', 'canceled'].includes(vw.studio_current.status);
+      tabItems.push({ id: 'studio', label: 'Studio', running: stActive });
+    }
+    if (!tabItems.some(t => t.id === selectedVideoSource)) {
+      selectedVideoSource = 'auto';
+    }
+
+    const tabsHtml = tabItems.length > 2 ? `
+      <div class="wf-tabs">
+        ${tabItems.map(t => `
+          <button type="button" class="wf-tab ${selectedVideoSource === t.id ? 'active' : ''}" onclick="selectVideoSource('${esc(t.id)}')">
+            ${t.running ? '<span class="dot-run"></span>' : ''}
+            <span>${esc(t.label)}${t.pending ? ' +' + t.pending + 'q' : ''}</span>
+          </button>
+        `).join('')}
+      </div>
+    ` : '';
+
+    // Resolve focused job & instance based on selectedVideoSource
+    let cur = vw.current;
+    let selectedInst = null;
+    if (selectedVideoSource === 'studio') {
+      cur = vw.studio_current;
+    } else if (selectedVideoSource.startsWith('comfy:')) {
+      const pNum = parseInt(selectedVideoSource.split(':')[1], 10);
+      selectedInst = instances.find(i => i.port === pNum) || null;
+      cur = selectedInst ? selectedInst.current : null;
+    } else if (cur && cur.source && cur.source.startsWith('comfy:')) {
+      const pNum = cur.port;
+      selectedInst = instances.find(i => i.port === pNum) || null;
+    }
+
+    const isCurActive = cur && !['done', 'failed', 'error', 'cancelled', 'canceled'].includes(cur.status);
+    const badgeCls = isCurActive ? 'active-job' : 'online';
+    const badgeTxt = isCurActive
+      ? ('RENDERING' + (vw.comfy_pending > 0 ? ` · +${vw.comfy_pending}Q` : ''))
+      : (cur ? 'IDLE · LAST RUN' : 'IDLE · READY');
+
+    const subtitleText = selectedInst
+      ? `MSI · ComfyUI :${privacyMode ? '••••' : selectedInst.port} (${selectedInst.label})`
+      : (cur && cur.source === 'studio' ? 'MSI · Imagination Studio' : `MSI · ${instances.length} ComfyUI + Studio`);
+
+    let bodyMainHtml = '';
+    if (cur) {
+      const isComfy = cur.pipeline_mode === 'comfyui';
+      const stages = isComfy
+        ? ['1. Load', '2. Encode', '3. Sample', '4. Decode', '5. Save']
+        : ['1. Init', '2. Diffuse', '3. Audio', '4. QA', '5. Done'];
+      const pipelineHtml = stages.map((label, idx) => {
+        let cls = '';
+        if (cur.status === 'done') cls = 'done';
+        else if (idx < cur.stage_idx) cls = 'done';
+        else if (idx === cur.stage_idx) cls = 'current';
+        return `<div class="step-node ${cls}">${label}</div>`;
+      }).join('');
+
+      const stepStr = cur.step_at != null && cur.step_of
+        ? `step ${cur.step_at}/${cur.step_of}` + (cur.it_speed ? ` (${cur.it_speed})` : '')
+        : `${cur.pct || 0}%`;
+      const etaStr = cur.eta_s != null
+        ? `ETA ${fmtSec(cur.eta_s)}`
+        : (cur.status === 'done' ? (cur.qa_passed ? 'QA PASSED' : 'DONE') : (isCurActive ? 'RUNNING' : '—'));
+      const wfTitle = cur.workflow_name || cur.title || 'Workflow';
+      const runSub = cur.title && cur.title !== wfTitle
+        ? (privacyMode ? 'run-••••' : cur.title)
+        : (cur.id ? (privacyMode ? '••••' : cur.id) : '');
+      const models = cur.models || [];
+      const modelsHtml = models.length ? `
+        <div class="model-chips">
+          ${models.map(m => {
+            const cleanM = m.replace(/\.(safetensors|ckpt|pth|pt|gguf|bin)$/i, '');
+            return `<span class="model-chip" title="${esc(m)}">${esc(cleanM)}</span>`;
+          }).join('')}
+        </div>
+      ` : '';
+
+      const logLines = (cur.log_tail && cur.log_tail.length)
+        ? cur.log_tail
+        : (selectedInst && selectedInst.log_tail ? selectedInst.log_tail : []);
+      const logContent = privacyMode
+        ? '[privacy mode — workflow log hidden]'
+        : logLines.join('\n');
+
+      bodyMainHtml = `
+        <div class="well workload-item" style="margin-bottom:10px;">
+          <div class="workload-top">
+            <div class="workload-left">
+              <span class="pill ${esc(cur.kind === 'image' ? 'image' : 'video')}">${esc(cur.kind)}</span>
+              <span class="workload-title">${esc(wfTitle)}</span>
+              ${runSub ? `<span class="src-tag">${esc(runSub)}</span>` : ''}
+            </div>
+            <div class="workload-stats">${esc(etaStr)}</div>
+          </div>
+          <div class="workload-detail"><strong>Now:</strong> ${esc(cur.now_doing)}${cur.res_desc ? ' · ' + esc(cur.res_desc) : ''}</div>
+          ${cur.engine_desc ? `<div class="subtle" style="margin-top:2px;">${esc(privacyMode ? maskDetail(cur.engine_desc) : cur.engine_desc)}</div>` : ''}
+        </div>
+
+        ${modelsHtml}
+
+        <div class="pipeline">${pipelineHtml}</div>
+
+        <div class="bar-block">
+          <div class="bar-header">
+            <span>Workflow Progress</span>
+            <span class="mono">${esc(stepStr)} · ${fmtSec(cur.elapsed_s)}${cur.estimate_s ? ' / est ' + fmtSec(cur.estimate_s) : ''}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill purple-fill" style="width:${Math.min(100, cur.pct || 0)}%"></div>
+          </div>
+        </div>
+
+        ${logLines.length ? `<div class="terminal-log">${esc(logContent)}</div>` : ''}
+      `;
+    } else if (selectedInst) {
+      const wfs = selectedInst.workflows || [];
+      const logLines = selectedInst.log_tail || [];
+      const logContent = privacyMode ? '[privacy mode — log hidden]' : logLines.join('\n');
+      bodyMainHtml = `
+        <div class="well workload-item" style="margin-bottom:10px;">
+          <div class="workload-top">
+            <div class="workload-left">
+              <span class="pill video">comfyui</span>
+              <span class="workload-title">${esc(selectedInst.label)} (:${esc(privacyMode ? '••••' : selectedInst.port)})</span>
+            </div>
+            <div class="workload-stats">${fmtGiB(selectedInst.gpu_mem_mib)} VRAM</div>
+          </div>
+          <div class="workload-detail">Standby · ComfyUI v${esc(selectedInst.version || '?')} · waiting for queued prompt</div>
+        </div>
+        ${wfs.length ? `
+          <div class="section-label">Saved Workflows</div>
+          <div class="model-chips">${wfs.map(w => `<span class="model-chip">${esc(w)}</span>`).join('')}</div>
+        ` : ''}
+        ${logLines.length ? `<div class="terminal-log">${esc(logContent)}</div>` : ''}
+      `;
+    }
+
+    const recentSource = (selectedInst && selectedInst.recent && selectedInst.recent.length)
+      ? selectedInst.recent
+      : (vw.recent || []);
+    const recentHtml = recentSource.slice(0, 5).map((r, idx) => {
+      const qaBadge = r.qa_passed === true ? 'QA PASS' : (r.qa_passed === false ? 'QA FAIL' : (r.status || 'DONE').toUpperCase());
+      const runLabel = privacyMode ? `job-••••0${idx + 1}` : (r.title || r.id);
+      const srcTag = r.source ? (privacyMode && r.source.startsWith(':') ? ':••••' : r.source) : '';
+      return `
+        <div class="well recent-row">
+          <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            <span class="pill ${esc(r.kind === 'image' ? 'image' : 'video')}">${esc(r.kind)}</span>
+            ${srcTag ? `<span class="src-tag">${esc(srcTag)}</span>` : ''}
+            <span class="mono" style="margin-left:5px;">${esc(runLabel)}</span>
+            ${r.res_desc ? `<span class="subtle"> · ${esc(r.res_desc)}</span>` : ''}
+          </div>
+          <div class="subtle mono" style="white-space:nowrap;">${fmtSec(r.elapsed_s)} · ${qaBadge}</div>
+        </div>
+      `;
+    }).join('');
+
+    vidCard = `
+      <div class="next-window">
+        <div class="next-titlebar">
+          <div class="tb-left">
+            <span class="tb-box"></span>
+            <span class="tb-title">Video &amp; Media Workflow</span>
+            <span class="tb-sub">${esc(subtitleText)}</span>
+          </div>
+          <span class="tb-badge ${badgeCls}">${esc(badgeTxt)}</span>
+        </div>
+        <div class="next-body">
+          ${tabsHtml}
+          ${bodyMainHtml}
+          ${recentHtml ? `<div class="section-label">Recent Runs</div><div class="recent-mini">${recentHtml}</div>` : ''}
+        </div>
+      </div>
+    `;
+  } else {
+    vidCard = `
+      <div class="next-window">
+        <div class="next-titlebar">
+          <div class="tb-left"><span class="tb-box"></span><span class="tb-title">Video &amp; Media Workflow</span></div>
+          <span class="tb-badge offline">STANDBY</span>
+        </div>
+        <div class="next-body"><div class="well empty-state">No ImaginationStudio or ComfyUI workflow data detected.</div></div>
+      </div>
+    `;
+  }
+
+  // LLM Engine Telemetry (Right — under ASUS Spark)
+  const llmNode = nodes.find(n => n.llm_metrics && (n.workloads || []).some(w => w.category === 'llm'))
+    || nodes.find(n => n.llm_metrics);
+  const llm = llmNode ? llmNode.llm_metrics : null;
+
+  let llmCard = '';
+  if (llm) {
+    const llmWorkload = (llmNode.workloads || []).find(w => w.category === 'llm');
+    const modelTitle = llmWorkload ? llmWorkload.title : (llm.model_alias || 'vLLM');
+    const cacheLive = llm.cache_hit_live_pct != null ? llm.cache_hit_live_pct.toFixed(1) + '%' : '—';
+    const cacheTot = llm.cache_hit_total_pct != null ? llm.cache_hit_total_pct.toFixed(1) + '%' : '—';
+    const specTxt = llm.spec_tok_per_draft != null
+      ? `+${llm.spec_tok_per_draft} tok/draft (${llm.spec_accept_pct}%)`
+      : 'off';
+
+    llmCard = `
+      <div class="next-window">
+        <div class="next-titlebar">
+          <div class="tb-left">
+            <span class="tb-box"></span>
+            <span class="tb-title">LLM Engine Telemetry</span>
+            <span class="tb-sub">${esc(modelTitle)} · :${esc(privacyMode ? '••••' : llm.port)}</span>
+          </div>
+          <span class="tb-badge llm-live">${llm.running > 0 ? 'ACTIVE (' + llm.running + ' RUN)' : 'READY'}</span>
+        </div>
+        <div class="next-body">
+          <div class="metrics-row">
+            <div class="well metric-box">
+              <div class="metric-label">Decode</div>
+              <div class="metric-val blue">${llm.decode_tok_s.toFixed(1)}</div>
+              <div class="metric-sub">tok/s (live)</div>
+            </div>
+            <div class="well metric-box">
+              <div class="metric-label">Prefill</div>
+              <div class="metric-val">${llm.prefill_tok_s.toFixed(0)}</div>
+              <div class="metric-sub">new KV ${llm.prefill_new_kv_tok_s.toFixed(0)}/s</div>
+            </div>
+            <div class="well metric-box">
+              <div class="metric-label">Concurrency</div>
+              <div class="metric-val">${llm.running}<span style="font-size:12px;color:var(--text-3)"> / ${llm.waiting}q</span></div>
+              <div class="metric-sub">running / queue</div>
+            </div>
+            <div class="well metric-box">
+              <div class="metric-label">Prefix Cache</div>
+              <div class="metric-val">${cacheLive}</div>
+              <div class="metric-sub">cumul ${cacheTot}</div>
+            </div>
+          </div>
+
+          <div class="bar-block">
+            <div class="bar-header">
+              <span>KV Cache Occupancy</span>
+              <span class="mono">${llm.kv_cache_pct.toFixed(1)}%</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill blue-fill" style="width:${Math.min(100, llm.kv_cache_pct).toFixed(1)}%"></div>
+            </div>
+            <div class="bar-foot">
+              <span>TTFT ${llm.ttft_ms != null ? llm.ttft_ms + ' ms' : '—'}</span>
+              <span>ITL ${llm.itl_ms != null ? llm.itl_ms + ' ms/tok' : '—'}</span>
+              <span>DFlash ${esc(specTxt)}</span>
+            </div>
+          </div>
+
+          <div class="well chart-box" style="margin-bottom:8px;">
+            <div class="chart-title"><span>Decode Throughput (Session)</span><span class="subtle mono">tok/s</span></div>
+            ${renderMiniSpark(llm.history || [], r => r.decode_tok_s, '#1d4ed8')}
+          </div>
+
+          <div class="bar-foot">
+            <span>reqs ${fmtCompact(llm.total_requests)}</span>
+            <span>prompt ${fmtCompact(llm.total_prompt_tokens)} tok</span>
+            <span>generated ${fmtCompact(llm.total_gen_tokens)} tok</span>
+          </div>
+        </div>
+      </div>
+    `;
+  } else {
+    llmCard = `
+      <div class="next-window">
+        <div class="next-titlebar">
+          <div class="tb-left"><span class="tb-box"></span><span class="tb-title">LLM Engine Telemetry</span></div>
+          <span class="tb-badge offline">NO ENGINE</span>
+        </div>
+        <div class="next-body"><div class="well empty-state">No vLLM /metrics endpoint detected on MSI or ASUS Spark.</div></div>
+      </div>
+    `;
+  }
+
+  grid.innerHTML = vidCard + llmCard;
+}
+
+// Charts (inline SVG)
+async function loadMetrics() {
+  const hours = document.getElementById('chart-hours').value;
+  try {
+    const res = await fetch('/api/metrics?hours=' + encodeURIComponent(hours));
+    const data = await res.json();
+    const s = data.series || {};
+    drawChart('chart-temp', s.sp1 || [], s.sp2 || [], r => r.gpu_temp, 20, 95, v => v.toFixed(0) + '°');
+    drawChart('chart-util', s.sp1 || [], s.sp2 || [], r => r.gpu_util, 0, 100, v => v.toFixed(0) + '%');
+    drawChart('chart-ram', s.sp1 || [], s.sp2 || [], r => r.mem_used_mib != null ? r.mem_used_mib / 1024 : null, 0, 128, v => v.toFixed(0) + 'G');
+  } catch (e) {}
+}
+
+function drawChart(svgId, s1, s2, getter, minY, maxY, fmtY) {
+  const svg = document.getElementById(svgId);
+  const W = 320, H = 105, padL = 30, padR = 6, padT = 8, padB = 18;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const allTs = [...s1.map(r => r.ts), ...s2.map(r => r.ts)].filter(Boolean);
+  if (allTs.length < 2) {
+    svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--text-3)" font-size="10.5" font-family="var(--mono)">Collecting samples...</text>`;
+    return;
+  }
+  const minT = Math.min(...allTs);
+  const maxT = Math.max(...allTs);
+  const spanT = Math.max(1, maxT - minT);
+
+  const mapX = ts => padL + ((ts - minT) / spanT) * plotW;
+  const mapY = val => padT + plotH - (Math.max(minY, Math.min(maxY, val)) - minY) / (maxY - minY) * plotH;
+
+  const makePath = rows => {
+    let d = '';
+    rows.forEach(r => {
+      const v = getter(r);
+      if (v == null || !r.online) return;
+      const x = mapX(r.ts).toFixed(1);
+      const y = mapY(v).toFixed(1);
+      d += (d ? ' L ' : 'M ') + x + ' ' + y;
+    });
+    return d;
+  };
+
+  const gridVals = [minY, (minY + maxY) / 2, maxY];
+  const gridHtml = gridVals.map(v => {
+    const y = mapY(v).toFixed(1);
+    return `
+      <line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="var(--line)" stroke-width="1" stroke-dasharray="2,3" />
+      <text x="${padL-4}" y="${Number(y)+3}" text-anchor="end" fill="var(--text-3)" font-size="9" font-family="var(--mono)">${fmtY(v)}</text>
+    `;
+  }).join('');
+
+  const p1 = makePath(s1);
+  const p2 = makePath(s2);
+  const fmtShort = ts => {
+    const d = new Date(ts * 1000);
+    return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+  };
+
+  svg.innerHTML = `
+    ${gridHtml}
+    ${p1 ? `<path d="${p1}" fill="none" stroke="#0d8a55" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+    ${p2 ? `<path d="${p2}" fill="none" stroke="#1d4ed8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+    <text x="${padL}" y="${H-3}" fill="var(--text-3)" font-size="9" font-family="var(--mono)">${fmtShort(minT)}</text>
+    <text x="${W-padR}" y="${H-3}" text-anchor="end" fill="var(--text-3)" font-size="9" font-family="var(--mono)">${fmtShort(maxT)}</text>
+  `;
+}
+
+// History
+function debounceSessions() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadSessions, 220);
+}
+
+async function loadSessions() {
+  const node = document.getElementById('hist-node').value;
+  const cat = document.getElementById('hist-cat').value;
+  const q = document.getElementById('hist-q').value;
+  const params = new URLSearchParams({ node, category: cat, q });
+  const res = await fetch('/api/sessions?' + params.toString());
+  const data = await res.json();
+  sessionsCache = data.sessions || [];
+  renderSessions();
+}
+
+function renderSessions() {
+  const box = document.getElementById('sessions-list');
+  if (!sessionsCache.length) {
+    box.innerHTML = '<div class="empty-state">No experiment records yet. Active jobs on either Spark are logged automatically.</div>';
+    return;
+  }
+  const head = `
+    <div class="session-row head">
+      <div>Experiment / Model</div>
+      <div>Node &amp; Engine</div>
+      <div>Time &amp; Duration</div>
+      <div>Peak Usage</div>
+      <div></div>
+    </div>
+  `;
+  const rows = sessionsCache.map(s => {
+    const tags = privacyMode ? '' : (s.tags || '').split(',').map(t => t.trim()).filter(Boolean)
+      .map(t => `<span class="tag-chip">${esc(t)}</span>`).join('');
+    const running = s.status === 'running';
+    const titleTxt = privacyMode && s.category !== 'llm' ? `${s.category.toUpperCase()} Run #${s.id} [masked]` : s.title;
+    const detailTxt = maskDetail(s.detail);
+    const notesTxt = privacyMode && s.notes ? '[notes hidden]' : s.notes;
+    return `
+      <div class="session-row">
+        <div>
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            ${running ? '<span class="dot" title="Running"></span>' : ''}
+            <span class="pill ${esc(s.category)}">${esc(s.category)}</span>
+            <strong>${esc(titleTxt)}</strong>
+          </div>
+          ${detailTxt ? `<div class="muted" style="margin-top:2px;">${esc(detailTxt)}</div>` : ''}
+          ${notesTxt ? `<div style="margin-top:4px;font-size:12px;">${esc(notesTxt)}</div>` : ''}
+          ${tags ? `<div>${tags}</div>` : ''}
+        </div>
+        <div>
+          <div class="mono" style="font-size:12px;">${nodeLabel(s.node_id)}</div>
+          <div class="subtle">${esc(s.engine || s.source)}</div>
+        </div>
+        <div class="mono" style="font-size:11.5px;">
+          <div>${fmtTime(s.started_at)}</div>
+          <div class="subtle">${running ? 'Running · ' : ''}${fmtDuration(s.started_at, s.ended_at)}</div>
+        </div>
+        <div class="mono" style="font-size:11.5px;">
+          <div>${s.peak_gpu_mem_mib > 0 ? 'GPU ' + fmtGiB(s.peak_gpu_mem_mib) : '—'}</div>
+          <div class="subtle">${s.peak_gpu_temp > 0 ? s.peak_gpu_temp.toFixed(0) + '°C peak' : ''}</div>
+        </div>
+        <div style="display:flex;gap:5px;">
+          <button class="sm" onclick="openSessionModal(${s.id})">Edit</button>
+          <button class="sm danger" onclick="deleteSession(${s.id})">Del</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+  box.innerHTML = head + rows;
+}
+
+function openSessionModal(id) {
+  const s = id ? sessionsCache.find(x => x.id === id) : null;
+  document.getElementById('session-modal-title').textContent = s ? 'Edit Experiment Record' : 'Log Experiment';
+  document.getElementById('sm-id').value = s ? s.id : '';
+  document.getElementById('sm-title').value = s ? s.title : '';
+  document.getElementById('sm-node').value = s ? s.node_id : 'sp1';
+  document.getElementById('sm-category').value = s ? s.category : 'llm';
+  document.getElementById('sm-engine').value = s ? (s.engine || '') : '';
+  document.getElementById('sm-status').value = s ? s.status : 'completed';
+  document.getElementById('sm-tags').value = s ? (s.tags || '') : '';
+  document.getElementById('sm-notes').value = s ? (s.notes || '') : '';
+  document.getElementById('session-modal').classList.add('open');
+}
+
+async function saveSession() {
+  const id = document.getElementById('sm-id').value;
+  const payload = {
+    title: document.getElementById('sm-title').value.trim(),
+    node_id: document.getElementById('sm-node').value,
+    category: document.getElementById('sm-category').value,
+    engine: document.getElementById('sm-engine').value.trim(),
+    status: document.getElementById('sm-status').value,
+    tags: document.getElementById('sm-tags').value.trim(),
+    notes: document.getElementById('sm-notes').value.trim(),
+  };
+  if (!payload.title) return alert('Title is required.');
+  if (id) {
+    await fetch('/api/sessions/' + id, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  } else {
+    await fetch('/api/sessions', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  }
+  closeModals();
+  loadSessions();
+}
+
+async function deleteSession(id) {
+  if (!confirm('Delete this experiment record?')) return;
+  await fetch('/api/sessions/' + id, { method: 'DELETE' });
+  loadSessions();
+}
+
+// Schedule
+async function loadSchedules() {
+  const res = await fetch('/api/schedules');
+  const data = await res.json();
+  schedulesCache = data.schedules || [];
+  renderSchedules();
+}
+
+function renderSchedules() {
+  const box = document.getElementById('schedules-list');
+  if (!schedulesCache.length) {
+    box.innerHTML = '<div class="well empty-state">No experiments scheduled yet. Click "+ Plan Experiment" to add your next run.</div>';
+    return;
+  }
+  box.innerHTML = schedulesCache.map(item => {
+    const isDone = item.status === 'done' || item.status === 'cancelled';
+    const nextAction = item.status === 'planned'
+      ? `<button class="sm" onclick="setScheduleStatus(${item.id}, 'in_progress')">Start</button>`
+      : item.status === 'in_progress'
+      ? `<button class="sm primary" onclick="setScheduleStatus(${item.id}, 'done')">Done</button>`
+      : `<button class="sm" onclick="setScheduleStatus(${item.id}, 'planned')">Reopen</button>`;
+    const schedTitle = privacyMode ? `Planned ${item.category.toUpperCase()} Run #${item.id}` : item.title;
+    const schedNotes = privacyMode && item.notes ? '[notes hidden]' : item.notes;
+    return `
+      <div class="sched-item ${isDone ? 'done' : ''}">
+        <div class="sched-main">
+          <div class="sched-title">
+            <span class="pill ${esc(item.category)}">${esc(item.category)}</span>
+            <span>${esc(schedTitle)}</span>
+            <span class="tag-chip">${esc(item.status.replace('_', ' '))}</span>
+          </div>
+          <div class="sched-meta">
+            <span>${esc(item.scheduled_start.replace('T', ' '))}</span>
+            <span>${nodeLabel(item.node_id)}</span>
+            <span>~${item.estimated_hours}h</span>
+            ${item.est_mem_gb > 0 ? `<span>~${item.est_mem_gb} GiB</span>` : ''}
+          </div>
+          ${schedNotes ? `<div class="muted" style="margin-top:5px;">${esc(schedNotes)}</div>` : ''}
+        </div>
+        <div class="sched-actions">
+          ${nextAction}
+          <button class="sm" onclick="openScheduleModal(${item.id})">Edit</button>
+          <button class="sm danger" onclick="deleteSchedule(${item.id})">Del</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function openScheduleModal(id) {
+  const item = id ? schedulesCache.find(x => x.id === id) : null;
+  document.getElementById('schedule-modal-title').textContent = item ? 'Edit Planned Run' : 'Plan Experiment';
+  document.getElementById('sch-id').value = item ? item.id : '';
+  document.getElementById('sch-title').value = item ? item.title : '';
+  document.getElementById('sch-node').value = item ? item.node_id : 'sp1';
+  document.getElementById('sch-category').value = item ? item.category : 'rl';
+  if (item) {
+    document.getElementById('sch-start').value = item.scheduled_start;
+  } else {
+    const d = new Date(Date.now() + 3600 * 1000);
+    const pad = n => String(n).padStart(2, '0');
+    document.getElementById('sch-start').value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+  }
+  document.getElementById('sch-hours').value = item ? item.estimated_hours : 2;
+  document.getElementById('sch-mem').value = item ? item.est_mem_gb : 64;
+  document.getElementById('sch-status').value = item ? item.status : 'planned';
+  document.getElementById('sch-notes').value = item ? (item.notes || '') : '';
+  document.getElementById('schedule-modal').classList.add('open');
+}
+
+async function saveSchedule() {
+  const id = document.getElementById('sch-id').value;
+  const payload = {
+    title: document.getElementById('sch-title').value.trim(),
+    node_id: document.getElementById('sch-node').value,
+    category: document.getElementById('sch-category').value,
+    scheduled_start: document.getElementById('sch-start').value,
+    estimated_hours: parseFloat(document.getElementById('sch-hours').value) || 2,
+    est_mem_gb: parseFloat(document.getElementById('sch-mem').value) || 0,
+    status: document.getElementById('sch-status').value,
+    notes: document.getElementById('sch-notes').value.trim(),
+  };
+  if (!payload.title || !payload.scheduled_start) return alert('Title and planned start time are required.');
+  if (id) {
+    await fetch('/api/schedules/' + id, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  } else {
+    await fetch('/api/schedules', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  }
+  closeModals();
+  loadSchedules();
+}
+
+async function setScheduleStatus(id, status) {
+  await fetch('/api/schedules/' + id, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ status }) });
+  loadSchedules();
+}
+
+async function deleteSchedule(id) {
+  if (!confirm('Delete this scheduled item?')) return;
+  await fetch('/api/schedules/' + id, { method: 'DELETE' });
+  loadSchedules();
+}
+
+function closeModals() {
+  document.querySelectorAll('.modal-backdrop').forEach(el => el.classList.remove('open'));
+}
+document.querySelectorAll('.modal-backdrop').forEach(el => {
+  el.addEventListener('click', e => { if (e.target === el) closeModals(); });
+});
+
+async function triggerPoll() {
+  const btn = document.getElementById('btn-refresh');
+  btn.textContent = 'Syncing...';
+  btn.disabled = true;
+  try {
+    await fetch('/api/poll', { method: 'POST' });
+    await loadOverview(true);
+    if (currentTab === 'overview') await loadMetrics();
+    if (currentTab === 'history') await loadSessions();
+  } finally {
+    btn.textContent = 'Refresh';
+    btn.disabled = false;
+  }
+}
+
+applyPrivacyUI();
+loadOverview(true);
+loadMetrics();
+setInterval(() => {
+  if (!document.hidden) updateFreshness();
+}, 1000);
+setInterval(() => {
+  if (!document.hidden && currentTab === 'overview') {
+    loadOverview();
+    loadMetrics();
+  }
+}, 15000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    updateFreshness();
+    if (currentTab === 'overview') {
+      loadOverview();
+      loadMetrics();
+    }
+  }
+});
+</script>
+</body>
+</html>

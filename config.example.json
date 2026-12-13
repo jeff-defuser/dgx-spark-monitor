@@ -1,0 +1,28 @@
+{
+  "host": "0.0.0.0",
+  "port": 8765,
+  "poll_interval": 15,
+  "retention_days": 7,
+  "ssh_key": "~/.ssh/id_ed25519",
+  "brand_subtitle": "spark-01 · spark-02 · NVIDIA GB10 Cluster",
+  "nodes": [
+    {
+      "id": "sp1",
+      "name": "Spark Node 1",
+      "hostname": "spark-01",
+      "ip": "192.168.1.101",
+      "ts_ip": "100.64.0.1",
+      "user": "ubuntu",
+      "role": "Standalone GB10"
+    },
+    {
+      "id": "sp2",
+      "name": "Spark Node 2",
+      "hostname": "spark-02",
+      "ip": "192.168.1.102",
+      "ts_ip": "100.64.0.2",
+      "user": "ubuntu",
+      "role": "Standalone GB10"
+    }
+  ]
+}
