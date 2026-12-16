@@ -373,9 +373,13 @@ REMOTE_PROBE_CMD = (
     "echo '===DOCKER==='; docker ps --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.RunningFor}}' 2>/dev/null || true; "
     "echo '===PROCS==='; ps -eo pid,pcpu,pmem,rss,etime,args --sort=-rss | head -n 45; "
     "echo '===VLLM_METRICS==='; "
-    "for p in 18301 8000 8001 30000; do "
+    "vports=$(ps -eo args 2>/dev/null | awk '/[v]llm serve|[v]llm\\.entrypoints/ {for(i=1;i<=NF;i++){if($i==\"--port\" && (i+1)<=NF && $(i+1) ~ /^[0-9]+$/) print $(i+1); else if($i ~ /^--port=[0-9]+$/) {sub(/^--port=/,\"\",$i); print $i}}}'); "
+    "seen=''; "
+    "for p in $vports 18401 18301 8000 8001 30000; do "
+    "  case \" $seen \" in *\" $p \"*) continue ;; esac; "
+    "  seen=\"$seen $p\"; "
     "  out=$(curl -sS -m 2 http://127.0.0.1:$p/metrics 2>/dev/null); "
-    "  if [ -n \"$out\" ]; then echo \"PORT:$p\"; printf '%s\\n' \"$out\" | grep -E '" + VLLM_METRIC_REGEX + "'; break; fi; "
+    "  if printf '%s\\n' \"$out\" | grep -q '^vllm:'; then echo \"PORT:$p\"; printf '%s\\n' \"$out\" | grep -E '" + VLLM_METRIC_REGEX + "'; break; fi; "
     "done; "
     "echo '===STUDIO_JOBS==='; "
     "curl -sS -m 2 http://127.0.0.1:7870/api/jobs 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print(json.dumps(d[:6]))' 2>/dev/null || true; "
@@ -1023,14 +1027,32 @@ def detect_workloads(
     for p in procs:
         args = p["args"]
         cmd_l = args.lower()
+        if "===vllm_metrics===" in cmd_l or "===host===" in cmd_l:
+            matched_pids.add(p["pid"])
+            continue
         if "vllm serve" in cmd_l or "vllm.entrypoints" in cmd_l:
             matched_pids.add(p["pid"])
             model_name = None
+            served_names: List[str] = []
             m_served = re.search(r"--served-model-name\s+(.+?)(?:\s+--|$)", args)
             if m_served:
-                names = [n for n in m_served.group(1).strip().split() if n and not n.startswith("-")]
-                preferred = [n for n in names if "/" in n or len(n) > 10]
-                model_name = preferred[0] if preferred else (names[0] if names else None)
+                served_names = [
+                    n.strip("'\"")
+                    for n in m_served.group(1).strip().split()
+                    if n and not n.startswith("-")
+                ]
+                if served_names:
+                    def _served_name_rank(name: str) -> Tuple[int, int, int, int]:
+                        nl = name.lower()
+                        has_slash = 1 if "/" in name else 0
+                        has_family = 1 if any(
+                            k in nl
+                            for k in ("deepseek", "qwen", "llama", "glm", "mistral", "gemma", "kimi", "phi", "gpt", "claude")
+                        ) else 0
+                        has_upper = 1 if any(c.isupper() for c in name) else 0
+                        return (has_slash, has_family, has_upper, len(name))
+
+                    model_name = max(served_names, key=_served_name_rank)
             if not model_name:
                 m_pos = re.search(r"vllm\s+serve\s+([^\s]+)", args)
                 if m_pos:
@@ -1038,15 +1060,26 @@ def detect_workloads(
             model_name = model_name or "vLLM Model"
             port = extract_flag_value(args, "--port") or ""
             max_len = extract_flag_value(args, "--max-model-len") or ""
+            tp_size = extract_flag_value(args, "--tensor-parallel-size") or extract_flag_value(args, "-tp") or ""
+            node_rank = extract_flag_value(args, "--node-rank") or ""
+            is_headless = "--headless" in cmd_l
             container_match = None
+            name_hints = ("vllm", "qwen", "llama", "deepseek", "dsv41", "glm", "mistral", "surgical")
+            served_l = [n.lower() for n in served_names if len(n) >= 3]
             for c in containers:
-                if any(k in c["name"].lower() or k in c["image"].lower() for k in ("vllm", "qwen", "llama", "deepseek", "glm", "mistral")):
+                cn_l = c["name"].lower()
+                ci_l = c["image"].lower()
+                if any(k in cn_l or k in ci_l for k in name_hints) or any(s in cn_l or s in ci_l for s in served_l):
                     container_match = c["name"]
                     matched_containers.add(c["name"])
                     break
             detail_parts = []
             if port:
                 detail_parts.append(f"port :{port}")
+            elif is_headless:
+                detail_parts.append(f"rank {node_rank} worker" if node_rank else "TP worker")
+            if tp_size and tp_size != "1":
+                detail_parts.append(f"TP{tp_size}")
             if max_len:
                 detail_parts.append(f"ctx {max_len}")
             if container_match:
@@ -1064,7 +1097,7 @@ def detect_workloads(
                     "pid": p["pid"],
                 }
             )
-        elif "vllm::enginecore" in cmd_l or "vllm-rs" in cmd_l:
+        elif "vllm::" in cmd_l or "vllm-rs" in cmd_l:
             matched_pids.add(p["pid"])
 
     # 2. Detect TensorFold / SGLang / TensorRT-LLM / llama.cpp / Ollama
@@ -1260,7 +1293,7 @@ def detect_workloads(
         cname_l = (c["name"] + " " + c["image"]).lower()
         cat = "other"
         engine = "Docker"
-        if any(k in cname_l for k in ("tensorfold", "vllm", "sglang", "ollama", "llama", "qwen", "glm", "deepseek")):
+        if any(k in cname_l for k in ("tensorfold", "vllm", "sglang", "ollama", "llama", "qwen", "glm", "deepseek", "dsv41", "surgical")):
             cat = "llm"
             engine = "TensorFold" if "tensorfold" in cname_l else "LLM Container"
         elif any(k in cname_l for k in ("comfy", "wan", "flux", "video", "diffusion")):
