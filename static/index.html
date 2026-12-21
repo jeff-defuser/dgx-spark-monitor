@@ -1110,6 +1110,39 @@
       </div>
     </div>
 
+    <div class="next-window section-gap">
+      <div class="next-titlebar">
+        <div class="tb-left">
+          <span class="tb-box"></span>
+          <span class="tb-title">SSH Scanners &amp; Fail2ban</span>
+          <span class="tb-sub">VPS journal 24h · sshd jail</span>
+        </div>
+        <div class="tb-badges">
+          <span class="tb-badge warn" id="sec-ban-badge">BANNED —</span>
+          <span class="tb-badge warn" id="sec-f2b-badge">FAIL2BAN —</span>
+        </div>
+      </div>
+      <div class="next-body">
+        <div class="metrics-row" id="sec-metrics"></div>
+        <div class="two-col" style="margin-bottom:0;">
+          <div class="well chart-box" id="sec-sources"></div>
+          <div class="well chart-box" id="sec-right"></div>
+        </div>
+        <div class="two-col" style="margin-top:12px; margin-bottom:0;">
+          <div class="well chart-box">
+            <div class="chart-title"><span>SSH Scanner Events</span><span class="subtle mono">count</span></div>
+            <div class="legend" style="font-size:10px;margin-bottom:2px;"><span><i class="swatch" style="background:#0d8a55;"></i>Events · 1h window</span><span><i class="swatch" style="background:#1d4ed8;"></i>Unique IPs · 1h</span></div>
+            <svg class="sparkline" id="vps-chart-ssh" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>Fail2ban Bans</span><span class="subtle mono">count</span></div>
+            <div class="legend" style="font-size:10px;margin-bottom:2px;"><span><i class="swatch" style="background:#0d8a55;"></i>Banned now</span><span><i class="swatch" style="background:#1d4ed8;"></i>Total banned</span></div>
+            <svg class="sparkline" id="vps-chart-f2b" viewBox="0 0 320 105"></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="next-window">
       <div class="next-titlebar">
         <div class="tb-left">
@@ -2189,6 +2222,7 @@ function renderVpsSummary(d) {
 
   renderRouter(d);
   renderBilling(d);
+  renderSecurity(d);
 }
 
 function renderRouter(d) {
@@ -2278,6 +2312,108 @@ function renderBilling(d) {
       <div class="subtle" style="margin-top:4px;">${d.billing && d.billing.api_configured ? 'Official metered usage connected.' : 'Official metered usage, pending charges and balance: Vultr API not configured yet.'}</div>
     </div>
     <div class="subtle" style="margin-top:6px;">Charges are estimated from VPS creation time and the hourly plan rate. Final billing data will come from the Vultr API later.</div>
+  `;
+}
+
+function fmtAgo(ts) {
+  if (!ts) return '—';
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
+  if (diff < 60) return diff + 's ago';
+  if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+  if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+  return Math.floor(diff / 86400) + 'd ago';
+}
+function fmtClock(ts) {
+  if (!ts) return '—';
+  const d = new Date(Number(ts) * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function fmtSecShort(s) {
+  if (s == null || isNaN(s)) return '—';
+  s = Number(s);
+  if (s < 60) return s.toFixed(0) + 's';
+  if (s < 3600) return Math.round(s / 60) + 'm';
+  if (s < 86400) return (s / 3600).toFixed(s % 3600 ? 1 : 0) + 'h';
+  return (s / 86400).toFixed(0) + 'd';
+}
+
+function renderSecurity(d) {
+  const v = d.vps || {};
+  const sec = v.security || {};
+  const ssh = sec.ssh || {};
+  const f2b = sec.fail2ban || {};
+
+  const f2bBadge = document.getElementById('sec-f2b-badge');
+  f2bBadge.className = 'tb-badge ' + (f2b.active ? 'online' : 'offline');
+  f2bBadge.textContent = f2b.active ? 'FAIL2BAN ACTIVE' : 'FAIL2BAN DOWN';
+  const banBadge = document.getElementById('sec-ban-badge');
+  const bannedNow = f2b.currently_banned != null ? Number(f2b.currently_banned) : 0;
+  banBadge.className = 'tb-badge ' + (bannedNow > 0 ? 'offline' : 'llm-live');
+  banBadge.textContent = 'BANNED NOW · ' + bannedNow;
+
+  const topIps = ssh.top_ips || [];
+  const top = topIps[0] || null;
+  const topSub = top
+    ? `${top.events} events · ${(top.users || []).slice(0, 3).join(', ') || 'no username'}`
+    : 'no scanner events yet';
+  document.getElementById('sec-metrics').innerHTML = [
+    vpsMetric('SSH Events (1h)',
+      ssh.events_1h != null ? String(ssh.events_1h) : '—',
+      `${ssh.ips_1h != null ? ssh.ips_1h : '—'} unique IPs · 24h ${ssh.events_24h != null ? ssh.events_24h : '—'}`),
+    vpsMetric('Scanner IPs (24h)',
+      ssh.ips_24h != null ? String(ssh.ips_24h) : '—',
+      `${ssh.users_24h != null ? ssh.users_24h : '—'} usernames tried`),
+    vpsMetric('Fail2ban Banned',
+      String(bannedNow),
+      `total banned ${f2b.total_banned != null ? f2b.total_banned : '—'} · failed now ${f2b.currently_failed != null ? f2b.currently_failed : '—'}`),
+    vpsMetric('Top Scanner IP',
+      top ? maskIpText(top.ip) : 'None',
+      topSub),
+  ].join('');
+
+  const bannedSet = new Set(f2b.banned_ips || []);
+  const kindsTxt = Object.entries(ssh.kinds || {})
+    .sort((a, b) => b[1] - a[1]).slice(0, 4)
+    .map(([k, c]) => `${String(k).replace(/_/g, ' ')} ${c}`).join(' · ');
+  const ipRows = topIps.slice(0, 8).map(item => {
+    const users = (item.users || []).slice(0, 4).join(', ') || 'no username';
+    const banPill = bannedSet.has(item.ip)
+      ? ' <span class="pill other" style="color:var(--red);background:var(--red-bg);border-color:var(--red);">banned</span>'
+      : '';
+    return `<div class="diag-row" style="align-items:flex-start;">
+      <span class="diag-k" style="text-transform:none;letter-spacing:0;font-family:var(--mono);font-size:11.5px;color:var(--text);font-weight:600;white-space:normal;">${esc(maskIpText(item.ip))}${banPill}</span>
+      <span class="diag-v">${esc(String(item.events))} events · ${esc(fmtAgo(item.last_ts))}<br><span class="subtle">${esc(users)}</span></span>
+    </div>`;
+  }).join('');
+  document.getElementById('sec-sources').innerHTML = `
+    <div class="chart-title"><span>Top SSH Sources</span><span class="subtle mono">last 24h</span></div>
+    ${ipRows ? `<div class="diag-list">${ipRows}</div>` : `<div class="well empty-state">No SSH scanner events recorded.</div>`}
+    ${kindsTxt ? `<div class="subtle" style="margin-top:7px;">${esc(kindsTxt)}</div>` : ''}
+  `;
+
+  const userRows = (ssh.top_users || []).slice(0, 6).map(item =>
+    `<div class="diag-row"><span class="diag-k" style="text-transform:none;letter-spacing:0;font-family:var(--mono);font-size:11.5px;color:var(--text);">${esc(item.user)}</span><span class="diag-v">${esc(String(item.count))}</span></div>`
+  ).join('');
+  const recent = (f2b.recent || []).slice(-4).reverse().map(ev => {
+    const act = String(ev.action || '').replace(/_/g, ' ').toUpperCase();
+    const cls = (ev.action === 'ban' || ev.action === 'restore_ban') ? 'chip-bad' : 'chip-ok';
+    return `<div class="diag-row"><span class="diag-k" style="text-transform:none;letter-spacing:0;">${esc(fmtClock(ev.ts))}</span><span class="diag-v"><span class="${cls}">${esc(act)}</span> ${esc(maskIpText(ev.ip))}</span></div>`;
+  }).join('');
+  const maxretry = f2b.maxretry != null ? f2b.maxretry : '—';
+  const policyTxt = `${maxretry} retries / ${fmtSecShort(f2b.findtime_s)} · ban ${fmtSecShort(f2b.bantime_s)} → max ${fmtSecShort(f2b.bantime_max_s)}`;
+  const bannedTxt = (f2b.banned_ips || []).length
+    ? (f2b.banned_ips || []).map(ip => esc(maskIpText(ip))).join(', ')
+    : 'none';
+  document.getElementById('sec-right').innerHTML = `
+    <div class="chart-title"><span>Top Usernames Tried</span><span class="subtle mono">last 24h</span></div>
+    ${userRows ? `<div class="diag-list" style="margin-bottom:10px;">${userRows}</div>` : `<div class="well empty-state" style="margin-bottom:10px;">No usernames recorded.</div>`}
+    <div class="section-label" style="margin-top:4px;">Fail2ban · sshd jail</div>
+    <div class="diag-list">
+      <div class="diag-row"><span class="diag-k">Policy</span><span class="diag-v">${esc(policyTxt)}</span></div>
+      <div class="diag-row"><span class="diag-k">Banned IPs</span><span class="diag-v">${bannedTxt}</span></div>
+    </div>
+    ${recent ? `<div class="vps-subhead">Recent fail2ban events</div><div class="diag-list">${recent}</div>` : ''}
   `;
 }
 
@@ -2388,6 +2524,16 @@ async function loadVpsMetrics() {
       { points: mk(r => r.xray_running ? r.xray_conns : null), color: '#0d8a55' },
       { points: mk(r => r.xray_running ? r.xray_conns_v6 : null), color: '#1d4ed8' },
     ], { minY: 0, minMax: 10, fmtY: v => v.toFixed(0) });
+
+    drawMultiChart('vps-chart-ssh', [
+      { points: mk(r => r.ssh_events_1h), color: '#0d8a55' },
+      { points: mk(r => r.ssh_ips_1h), color: '#1d4ed8' },
+    ], { minY: 0, fmtY: v => v.toFixed(0) });
+
+    drawMultiChart('vps-chart-f2b', [
+      { points: mk(r => r.f2b_currently_banned), color: '#0d8a55' },
+      { points: mk(r => r.f2b_total_banned), color: '#1d4ed8' },
+    ], { minY: 0, minMax: 5, fmtY: v => v.toFixed(0) });
   } catch (e) {}
 }
 

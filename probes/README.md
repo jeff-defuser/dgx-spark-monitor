@@ -18,8 +18,29 @@ restrict,command="/usr/local/lib/vps-monitor-probe.sh" ssh-ed25519 AAAA... nas-d
 
 The monitor runs the probe via `monitor@<vps-ipv4>`. It reports CPU counters,
 memory, disk + disk I/O, interface counters, Xray systemd status, Xray RSS/CPU,
-established 443 connections (total + IPv6), and Xray DNS error count for 1 hour.
-CPU %, throughput, and disk rates are computed server-side from counter deltas.
+established 443 connections (total + IPv6), Xray DNS error count for 1 hour, SSH
+scanner statistics from the last 24 hours of the ssh journal, and Fail2ban sshd
+jail data. CPU %, throughput, and disk rates are computed server-side from
+counter deltas.
+
+### Fail2ban helper
+
+The Fail2ban socket is root-only, so a small root-owned wrapper is installed at
+`/usr/local/lib/vps-fail2ban-probe.sh` (0755) and allowed for the `monitor` user
+through `/etc/sudoers.d/monitor-vps-probe`:
+
+```text
+Defaults:monitor !requiretty
+monitor ALL=(root) NOPASSWD: /usr/local/lib/vps-fail2ban-probe.sh
+```
+
+The wrapper runs read-only `fail2ban-client status sshd` / `get` commands and
+base64-encodes the last 400 lines of `/var/log/fail2ban.log`. The monitor probe
+parses the SSH journal with Python on the VPS: one event per SSH connection
+(Java/PID-grouped), excluding source IPs that had a successful public-key login
+in the window and loopback addresses. It emits aggregate counts, top source IPs,
+top usernames and the last Fail2ban Ban/Unban events. No raw logs are sent to
+the browser.
 
 ## ASUS router (`router-monitor-probe.sh`)
 

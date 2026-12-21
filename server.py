@@ -601,11 +601,37 @@ def init_db() -> None:
                 health_foreign6_ok INTEGER,
                 health_foreign6_ms REAL,
                 health_china_ok INTEGER,
-                health_china_ms REAL
+                health_china_ms REAL,
+                ssh_events_1h INTEGER,
+                ssh_events_24h INTEGER,
+                ssh_ips_1h INTEGER,
+                ssh_ips_24h INTEGER,
+                ssh_users_24h INTEGER,
+                f2b_active INTEGER,
+                f2b_currently_failed INTEGER,
+                f2b_total_failed INTEGER,
+                f2b_currently_banned INTEGER,
+                f2b_total_banned INTEGER
             );
             CREATE INDEX IF NOT EXISTS idx_vps_samples_ts ON vps_samples(ts);
             """
         )
+        # Migration for databases created before the SSH scanner / Fail2ban columns existed
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(vps_samples)").fetchall()}
+        for col_name, col_decl in (
+            ("ssh_events_1h", "INTEGER"),
+            ("ssh_events_24h", "INTEGER"),
+            ("ssh_ips_1h", "INTEGER"),
+            ("ssh_ips_24h", "INTEGER"),
+            ("ssh_users_24h", "INTEGER"),
+            ("f2b_active", "INTEGER"),
+            ("f2b_currently_failed", "INTEGER"),
+            ("f2b_total_failed", "INTEGER"),
+            ("f2b_currently_banned", "INTEGER"),
+            ("f2b_total_banned", "INTEGER"),
+        ):
+            if col_name not in cols:
+                conn.execute(f"ALTER TABLE vps_samples ADD COLUMN {col_name} {col_decl}")
     conn.close()
 
 
@@ -2215,8 +2241,8 @@ def poll_node(node: Dict[str, Any]) -> Dict[str, Any]:
 
 # --- VPS + ASUS router probes ---
 
-def _run_ssh_probe_plain(host: str, user: str, cmd: str, timeout: float = 14.0) -> Tuple[int, str, str]:
-    """Run a read-only SSH probe without multiplexing (forced-command keys)."""
+def _run_ssh_probe_plain(host: str, user: str, cmd: str, timeout: float = 14.0, mux_key: str = "") -> Tuple[int, str, str]:
+    """Run a read-only SSH probe. Forced-command keys; muxing is optional (VPS)."""
     base_cmd = [
         "ssh", "-T",
         "-o", "BatchMode=yes",
@@ -2225,30 +2251,45 @@ def _run_ssh_probe_plain(host: str, user: str, cmd: str, timeout: float = 14.0) 
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "LogLevel=ERROR",
         "-o", "IdentitiesOnly=yes",
-        "-o", "ControlMaster=no",
-        "-o", "ControlPath=none",
         "-o", "ServerAliveInterval=10",
         "-o", "ServerAliveCountMax=2",
         "-i", SSH_KEY,
-        f"{user}@{host}",
-        cmd,
     ]
-    try:
-        proc = subprocess.run(
-            base_cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            universal_newlines=True,
-            timeout=timeout,
-        )
-        if proc.returncode == 0:
-            return 0, proc.stdout, ""
-        err = (proc.stderr or "SSH connection failed").strip()
-        return proc.returncode, proc.stdout or "", err[:200]
-    except subprocess.TimeoutExpired:
-        return 255, "", "SSH probe timed out"
-    except Exception as exc:
-        return 255, "", str(exc)[:200]
+    sock = ""
+    if mux_key:
+        sock = os.path.join(SSH_MUX_DIR, f"sm-{re.sub(r'[^a-zA-Z0-9_-]', '_', mux_key)}.sock")
+        base_cmd += ["-o", "ControlMaster=auto", "-o", f"ControlPath={sock}", "-o", "ControlPersist=300"]
+    else:
+        base_cmd += ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
+    base_cmd += [f"{user}@{host}", cmd]
+
+    attempts = 2 if mux_key else 1
+    last = (255, "", "SSH probe failed")
+    for attempt in range(attempts):
+        try:
+            proc = subprocess.run(
+                base_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+                timeout=timeout,
+            )
+            if proc.returncode == 0:
+                return 0, proc.stdout, ""
+            err = (proc.stderr or "SSH connection failed").strip()
+            last = (proc.returncode, proc.stdout or "", err[:200])
+        except subprocess.TimeoutExpired:
+            last = (255, "", "SSH probe timed out")
+        except Exception as exc:
+            last = (255, "", str(exc)[:200])
+        if mux_key and attempt == 0:
+            try:
+                if sock and os.path.exists(sock):
+                    os.unlink(sock)
+            except OSError:
+                pass
+            continue
+    return last
 
 
 def _opt_int(d: Dict[str, Any], key: str) -> Optional[int]:
@@ -2320,6 +2361,7 @@ def poll_vps() -> Dict[str, Any]:
             "cpu_pct": None, "conns": None, "conns_v6": None, "listen": None,
             "dns_errs_1h": None,
         },
+        "security": _empty_security(),
     }
     host = str(VPS_CFG.get("ssh_host") or VPS_CFG.get("ip") or "").strip()
     user = str(VPS_CFG.get("ssh_user") or "monitor").strip()
@@ -2327,7 +2369,7 @@ def poll_vps() -> Dict[str, Any]:
         result["error"] = "VPS probe host not configured"
         return result
 
-    rc, out, err = _run_ssh_probe_plain(host, user, VPS_PROBE_CMD, timeout=14.0)
+    rc, out, err = _run_ssh_probe_plain(host, user, VPS_PROBE_CMD, timeout=14.0, mux_key="vps-monitor")
     if rc != 0 or not out.strip():
         result["error"] = err or "VPS SSH probe failed"
         return result
@@ -2418,6 +2460,70 @@ def poll_vps() -> Dict[str, Any]:
         "dns_errs_1h": _opt_int(x, "DNS_ERRS_1H"),
     }
 
+    # --- SSH scanner + Fail2ban section (from the probe's SECURITY block) ---
+    sec = kv.get("SECURITY", {})
+    if sec:
+        sec_out = _empty_security()
+        sec_out["available"] = True
+        ssh_out = sec_out["ssh"]
+        f2b_out = sec_out["fail2ban"]
+        ssh_out["events_1h"] = _opt_int(sec, "SSH_EVENTS_1H") or 0
+        ssh_out["events_24h"] = _opt_int(sec, "SSH_EVENTS_24H") or 0
+        ssh_out["ips_1h"] = _opt_int(sec, "SSH_IPS_1H") or 0
+        ssh_out["ips_24h"] = _opt_int(sec, "SSH_IPS_24H") or 0
+        ssh_out["users_24h"] = _opt_int(sec, "SSH_USERS_24H") or 0
+
+        def _json_val(key: str, fallback: Any) -> Any:
+            try:
+                v = json.loads(sec.get(key) or "")
+            except Exception:
+                return fallback
+            return v if isinstance(v, type(fallback)) else fallback
+
+        for item in _json_val("SSH_TOP_IPS", []):
+            if isinstance(item, list) and len(item) >= 3:
+                try:
+                    ssh_out["top_ips"].append({
+                        "ip": str(item[0]),
+                        "events": int(item[1] or 0),
+                        "last_ts": int(item[2] or 0),
+                        "users": [u for u in str(item[3] if len(item) > 3 else "").split(",") if u],
+                        "kinds": [k for k in str(item[4] if len(item) > 4 else "").split(",") if k],
+                    })
+                except Exception:
+                    pass
+        for item in _json_val("SSH_TOP_USERS", []):
+            if isinstance(item, list) and len(item) >= 2:
+                try:
+                    ssh_out["top_users"].append({"user": str(item[0]), "count": int(item[1] or 0)})
+                except Exception:
+                    pass
+        kinds = _json_val("SSH_KINDS", {})
+        if isinstance(kinds, dict):
+            ssh_out["kinds"] = {str(k): int(v or 0) for k, v in kinds.items()}
+
+        f2b_out["active"] = (sec.get("F2B_ACTIVE") == "1")
+        f2b_out["currently_failed"] = _opt_int(sec, "F2B_CURRENTLY_FAILED") or 0
+        f2b_out["total_failed"] = _opt_int(sec, "F2B_TOTAL_FAILED") or 0
+        f2b_out["currently_banned"] = _opt_int(sec, "F2B_CURRENTLY_BANNED") or 0
+        f2b_out["total_banned"] = _opt_int(sec, "F2B_TOTAL_BANNED") or 0
+        f2b_out["banned_ips"] = [str(x) for x in _json_val("F2B_BANNED", [])]
+        f2b_out["maxretry"] = _opt_int(sec, "F2B_MAXRETRY")
+        f2b_out["findtime_s"] = _opt_int(sec, "F2B_FINDTIME")
+        f2b_out["bantime_s"] = _opt_int(sec, "F2B_BANTIME")
+        f2b_out["bantime_max_s"] = _opt_int(sec, "F2B_BANTIME_MAX")
+        recent = []
+        for item in _json_val("F2B_RECENT", []):
+            if isinstance(item, list) and len(item) >= 3:
+                try:
+                    recent.append({"ts": int(item[0] or 0), "action": str(item[1]), "ip": str(item[2])})
+                except Exception:
+                    pass
+        f2b_out["recent"] = recent
+        f2b_out["log_bans"] = _opt_int(sec, "F2B_LOG_BAN_COUNT") or 0
+        f2b_out["log_unbans"] = _opt_int(sec, "F2B_LOG_UNBAN_COUNT") or 0
+        result["security"] = sec_out
+
     # Rates from counter deltas
     prev = VPS_PREV_RAW
     dt = (now - prev.get("ts", 0.0)) if prev else 0.0
@@ -2465,6 +2571,22 @@ def poll_vps() -> Dict[str, Any]:
         "proc_ticks": _opt_int(x, "PROC_TICKS"),
     })
     return result
+
+
+def _empty_security() -> Dict[str, Any]:
+    return {
+        "available": False,
+        "ssh": {
+            "events_1h": 0, "events_24h": 0, "ips_1h": 0, "ips_24h": 0, "users_24h": 0,
+            "top_ips": [], "top_users": [], "kinds": {},
+        },
+        "fail2ban": {
+            "active": False, "currently_failed": 0, "total_failed": 0,
+            "currently_banned": 0, "total_banned": 0, "banned_ips": [],
+            "maxretry": None, "findtime_s": None, "bantime_s": None, "bantime_max_s": None,
+            "recent": [], "log_bans": 0, "log_unbans": 0,
+        },
+    }
 
 
 def _parse_health_value(raw: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -2579,75 +2701,73 @@ def persist_vps_sample() -> None:
     hc = health.get("china") or {}
     rmem = (r or {}).get("memory") or {}
     rload = (r or {}).get("load") or [None, None, None]
+    sec = v.get("security") or {}
+    ssh = sec.get("ssh") or {}
+    f2b = sec.get("fail2ban") or {}
 
+    row: Dict[str, Any] = {
+        "ts": ts,
+        "online": 1 if v.get("online") else 0,
+        "cpu_pct": v.get("cpu_pct"),
+        "load_1m": (v.get("load") or [None])[0],
+        "mem_used_kb": mem.get("used_kb"),
+        "mem_total_kb": mem.get("total_kb"),
+        "mem_avail_kb": mem.get("avail_kb"),
+        "swap_used_kb": mem.get("swap_used_kb"),
+        "swap_total_kb": mem.get("swap_total_kb"),
+        "disk_used_b": disk.get("used_b"),
+        "disk_size_b": disk.get("size_b"),
+        "disk_used_pct": disk.get("used_pct"),
+        "disk_read_bps": disk.get("read_bps"),
+        "disk_write_bps": disk.get("write_bps"),
+        "net_rx_bps": net.get("rx_bps"),
+        "net_tx_bps": net.get("tx_bps"),
+        "net_rx_bytes": net.get("rx_bytes"),
+        "net_tx_bytes": net.get("tx_bytes"),
+        "xray_running": 1 if xray.get("running") else 0,
+        "xray_restarts": xray.get("restarts"),
+        "xray_conns": xray.get("conns"),
+        "xray_conns_v6": xray.get("conns_v6"),
+        "xray_cpu_pct": xray.get("cpu_pct"),
+        "xray_rss_kb": xray.get("rss_kb"),
+        "xray_uptime_s": xray.get("uptime_s"),
+        "xray_dns_errs": xray.get("dns_errs_1h"),
+        "router_online": 1 if router_ok else 0,
+        "router_uptime_s": (r or {}).get("uptime_s"),
+        "router_load_1m": rload[0] if rload else None,
+        "router_mem_used_kb": rmem.get("used_kb"),
+        "router_mem_total_kb": rmem.get("total_kb"),
+        "ping4_ms": (r or {}).get("ping4_ms"),
+        "ping6_ms": (r or {}).get("ping6_ms"),
+        "fancyss_enabled": 1 if f.get("enabled") else 0,
+        "fancyss_node_id": f.get("node_id") or "",
+        "fancyss_node_name": f.get("node_name") or "",
+        "fancyss_failover": 1 if f.get("failover_enable") else 0,
+        "fancyss_backup_id": f.get("backup_id") or "",
+        "fancyss_backup_name": f.get("backup_name") or "",
+        "fancyss_health_age_s": f.get("health_age_s"),
+        "health_foreign4_ok": 1 if h4.get("ok") else (0 if h4 else None),
+        "health_foreign4_ms": h4.get("ms"),
+        "health_foreign6_ok": 1 if h6.get("ok") else (0 if h6 else None),
+        "health_foreign6_ms": h6.get("ms"),
+        "health_china_ok": 1 if hc.get("ok") else (0 if hc else None),
+        "health_china_ms": hc.get("ms"),
+        "ssh_events_1h": ssh.get("events_1h"),
+        "ssh_events_24h": ssh.get("events_24h"),
+        "ssh_ips_1h": ssh.get("ips_1h"),
+        "ssh_ips_24h": ssh.get("ips_24h"),
+        "ssh_users_24h": ssh.get("users_24h"),
+        "f2b_active": 1 if f2b.get("active") else 0,
+        "f2b_currently_failed": f2b.get("currently_failed"),
+        "f2b_total_failed": f2b.get("total_failed"),
+        "f2b_currently_banned": f2b.get("currently_banned"),
+        "f2b_total_banned": f2b.get("total_banned"),
+    }
+    cols = ", ".join(row.keys())
+    marks = ", ".join(["?"] * len(row))
     conn = get_db()
     with conn:
-        conn.execute(
-            """
-            INSERT INTO vps_samples (
-                ts, online, cpu_pct, load_1m, mem_used_kb, mem_total_kb, mem_avail_kb,
-                swap_used_kb, swap_total_kb, disk_used_b, disk_size_b, disk_used_pct,
-                disk_read_bps, disk_write_bps, net_rx_bps, net_tx_bps, net_rx_bytes, net_tx_bytes,
-                xray_running, xray_restarts, xray_conns, xray_conns_v6, xray_cpu_pct, xray_rss_kb,
-                xray_uptime_s, xray_dns_errs,
-                router_online, router_uptime_s, router_load_1m, router_mem_used_kb, router_mem_total_kb,
-                ping4_ms, ping6_ms,
-                fancyss_enabled, fancyss_node_id, fancyss_node_name, fancyss_failover,
-                fancyss_backup_id, fancyss_backup_name, fancyss_health_age_s,
-                health_foreign4_ok, health_foreign4_ms, health_foreign6_ok, health_foreign6_ms,
-                health_china_ok, health_china_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                ts,
-                1 if v.get("online") else 0,
-                v.get("cpu_pct"),
-                (v.get("load") or [None])[0],
-                mem.get("used_kb"),
-                mem.get("total_kb"),
-                mem.get("avail_kb"),
-                mem.get("swap_used_kb"),
-                mem.get("swap_total_kb"),
-                disk.get("used_b"),
-                disk.get("size_b"),
-                disk.get("used_pct"),
-                disk.get("read_bps"),
-                disk.get("write_bps"),
-                net.get("rx_bps"),
-                net.get("tx_bps"),
-                net.get("rx_bytes"),
-                net.get("tx_bytes"),
-                1 if xray.get("running") else 0,
-                xray.get("restarts"),
-                xray.get("conns"),
-                xray.get("conns_v6"),
-                xray.get("cpu_pct"),
-                xray.get("rss_kb"),
-                xray.get("uptime_s"),
-                xray.get("dns_errs_1h"),
-                1 if router_ok else 0,
-                (r or {}).get("uptime_s"),
-                rload[0] if rload else None,
-                rmem.get("used_kb"),
-                rmem.get("total_kb"),
-                (r or {}).get("ping4_ms"),
-                (r or {}).get("ping6_ms"),
-                1 if f.get("enabled") else 0,
-                f.get("node_id") or "",
-                f.get("node_name") or "",
-                1 if f.get("failover_enable") else 0,
-                f.get("backup_id") or "",
-                f.get("backup_name") or "",
-                f.get("health_age_s"),
-                1 if h4.get("ok") else 0 if h4 else None,
-                h4.get("ms"),
-                1 if h6.get("ok") else 0 if h6 else None,
-                h6.get("ms"),
-                1 if hc.get("ok") else 0 if hc else None,
-                hc.get("ms"),
-            ),
-        )
+        conn.execute(f"INSERT INTO vps_samples ({cols}) VALUES ({marks})", list(row.values()))
         if ts % 300 < POLL_INTERVAL:
             conn.execute("DELETE FROM vps_samples WHERE ts < ?", (ts - RETENTION_DAYS * 86400,))
     conn.close()
@@ -2711,6 +2831,7 @@ def build_vps_summary() -> Dict[str, Any]:
             "load": [None, None, None],
             "memory": {}, "disk": {}, "net": {},
             "xray": {"state": "unknown", "running": False},
+            "security": _empty_security(),
         }
     if router is None and ROUTER_CFG:
         router = {"id": "router", "ts": 0, "online": False, "error": "Waiting for first router poll..."}
@@ -3184,7 +3305,10 @@ class SparkMonitorHandler(BaseHTTPRequestHandler):
                 SELECT ts, online, cpu_pct, load_1m, mem_used_kb, mem_total_kb, disk_used_pct,
                        disk_read_bps, disk_write_bps, net_rx_bps, net_tx_bps, ping4_ms, ping6_ms,
                        health_foreign4_ok, health_foreign4_ms, health_foreign6_ok, health_foreign6_ms,
-                       xray_conns, xray_conns_v6, xray_running, router_online
+                       xray_conns, xray_conns_v6, xray_running, router_online,
+                       ssh_events_1h, ssh_events_24h, ssh_ips_1h, ssh_ips_24h, ssh_users_24h,
+                       f2b_active, f2b_currently_failed, f2b_total_failed,
+                       f2b_currently_banned, f2b_total_banned
                 FROM vps_samples
                 WHERE ts >= ?
                 ORDER BY ts ASC
