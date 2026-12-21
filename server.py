@@ -2877,7 +2877,6 @@ def build_vps_summary() -> Dict[str, Any]:
         "router": router,
         "cost": cost,
         "bandwidth": bandwidth,
-        "billing": {"api_configured": False},
     }
 
 

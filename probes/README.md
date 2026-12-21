@@ -67,5 +67,6 @@ Notes:
 Add a `vps` block to `config.json` (see `config.example.json`). Server-side only;
 no SSH keys or API keys are ever sent to the browser.
 
-Vultr API (official bandwidth usage, pending charges, balance) is not wired yet.
-When added, use a dedicated read-only key stored on the NAS in a mode-600 file.
+No Vultr API key is used. Bandwidth comes from live VPS interface counters.
+Charges are estimated from VPS creation time and the plan rate (monthly price
+divided by the 672-hour monthly cap).

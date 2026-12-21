@@ -1104,7 +1104,7 @@
             <span class="tb-box"></span>
             <span class="tb-title">Usage &amp; Charges</span>
           </div>
-          <span class="tb-sub">estimated · Vultr API later</span>
+          <span class="tb-sub">estimated from plan rate</span>
         </div>
         <div class="next-body" id="billing-body"></div>
       </div>
@@ -2309,9 +2309,9 @@ function renderBilling(d) {
     <div class="notice">
       Interface counters since boot: <b>TX ${fmtBytes(net.tx_bytes)}</b> outbound · RX ${fmtBytes(net.rx_bytes)} inbound.<br>
       Vultr allowance: <b>${esc(allowanceTxt)}</b>${bw.overage_usd_per_gb != null ? ' · overage $' + esc(String(bw.overage_usd_per_gb)) + '/GB' : ''}. Inbound is free.
-      <div class="subtle" style="margin-top:4px;">${d.billing && d.billing.api_configured ? 'Official metered usage connected.' : 'Official metered usage, pending charges and balance: Vultr API not configured yet.'}</div>
+      <div class="subtle" style="margin-top:4px;">Bandwidth counters are read live from the VPS interface and reset on reboot.</div>
     </div>
-    <div class="subtle" style="margin-top:6px;">Charges are estimated from VPS creation time and the hourly plan rate. Final billing data will come from the Vultr API later.</div>
+    <div class="subtle" style="margin-top:6px;">Charges are estimated from VPS creation time and the hourly plan rate (monthly price ÷ 672 hours).</div>
   `;
 }
 
