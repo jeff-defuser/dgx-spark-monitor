@@ -4,7 +4,7 @@
   "poll_interval": 15,
   "retention_days": 7,
   "ssh_key": "~/.ssh/id_ed25519",
-  "brand_subtitle": "spark-01 · spark-02 · NVIDIA GB10 Cluster",
+  "brand_subtitle": "spark-01 · spark-02 · Seoul VPS · hosted on NAS",
   "nodes": [
     {
       "id": "sp1",
@@ -24,5 +24,32 @@
       "user": "ubuntu",
       "role": "Standalone GB10"
     }
-  ]
+  ],
+  "vps": {
+    "id": "vps",
+    "name": "Seoul VPS",
+    "provider": "Vultr",
+    "region": "Seoul, South Korea",
+    "plan": "vhp-1c-1gb-amd",
+    "os": "Debian 13",
+    "hostname": "seoul",
+    "ip": "203.0.113.10",
+    "ipv6": "2001:db8::10",
+    "ssh_host": "203.0.113.10",
+    "ssh_user": "monitor",
+    "probe_cmd": "/usr/local/lib/vps-monitor-probe.sh",
+    "iface": "enp1s0",
+    "created_ts": 1767225600,
+    "monthly_usd": 6.0,
+    "month_hours_cap": 672,
+    "bandwidth_plan_gb": 2000,
+    "bandwidth_pool_gb": 2000,
+    "bandwidth_overage_usd_per_gb": 0.01,
+    "router": {
+      "name": "ASUS RT-AX88U",
+      "model": "RT-AX88U",
+      "host": "192.168.1.1",
+      "user": "pj11ad"
+    }
+  }
 }

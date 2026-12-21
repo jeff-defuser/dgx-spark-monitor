@@ -83,6 +83,11 @@ NODES: List[Dict[str, Any]] = CFG.get("nodes") or [
     },
 ]
 
+VPS_CFG: Dict[str, Any] = CFG.get("vps") if isinstance(CFG.get("vps"), dict) else {}
+ROUTER_CFG: Dict[str, Any] = VPS_CFG.get("router") if isinstance(VPS_CFG.get("router"), dict) else {}
+VPS_PROBE_CMD = str(VPS_CFG.get("probe_cmd", "/usr/local/lib/vps-monitor-probe.sh"))
+ROUTER_PROBE_CMD = "router-monitor-probe"
+
 VLLM_METRIC_REGEX = (
     "^(vllm|tensorfold):("
     "num_requests_running|"
@@ -431,6 +436,15 @@ OVERVIEW_CACHE: Dict[str, Any] = {"raw": b"", "gz": b"", "etag": ""}
 METRICS_CACHE: Dict[float, Dict[str, Any]] = {}
 STATIC_CACHE: Dict[str, Any] = {"sig": None, "raw": b"", "gz": b"", "etag": ""}
 
+# --- VPS + ASUS router probe state ---
+VPS_LIVE: Dict[str, Any] = {}
+ROUTER_LIVE: Dict[str, Any] = {}
+VPS_PREV_RAW: Dict[str, Any] = {}
+VPS_LAST_POLL_TS: float = 0.0
+VPS_LAST_DURATION_MS: int = 0
+VPS_POLL_IN_PROGRESS = False
+VPS_METRICS_CACHE: Dict[float, Dict[str, Any]] = {}
+
 # --- Cluster mode switching (systemd user services on the Sparks) ---
 CLUSTER_MODE_HEAD_NODE = "sp2"    # ASUS Spark: rank 0 / API host (dsv41 :18402, qwen4 :18301)
 CLUSTER_MODE_WORKER_NODE = "sp1"  # MSI Spark: rank 1 + vision sidecar
@@ -539,6 +553,57 @@ def init_db() -> None:
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_schedules_start ON schedules(scheduled_start ASC);
+
+            CREATE TABLE IF NOT EXISTS vps_samples (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts INTEGER NOT NULL,
+                online INTEGER NOT NULL,
+                cpu_pct REAL,
+                load_1m REAL,
+                mem_used_kb REAL,
+                mem_total_kb REAL,
+                mem_avail_kb REAL,
+                swap_used_kb REAL,
+                swap_total_kb REAL,
+                disk_used_b REAL,
+                disk_size_b REAL,
+                disk_used_pct REAL,
+                disk_read_bps REAL,
+                disk_write_bps REAL,
+                net_rx_bps REAL,
+                net_tx_bps REAL,
+                net_rx_bytes REAL,
+                net_tx_bytes REAL,
+                xray_running INTEGER,
+                xray_restarts INTEGER,
+                xray_conns INTEGER,
+                xray_conns_v6 INTEGER,
+                xray_cpu_pct REAL,
+                xray_rss_kb REAL,
+                xray_uptime_s REAL,
+                xray_dns_errs INTEGER,
+                router_online INTEGER,
+                router_uptime_s REAL,
+                router_load_1m REAL,
+                router_mem_used_kb REAL,
+                router_mem_total_kb REAL,
+                ping4_ms REAL,
+                ping6_ms REAL,
+                fancyss_enabled INTEGER,
+                fancyss_node_id TEXT,
+                fancyss_node_name TEXT,
+                fancyss_failover INTEGER,
+                fancyss_backup_id TEXT,
+                fancyss_backup_name TEXT,
+                fancyss_health_age_s REAL,
+                health_foreign4_ok INTEGER,
+                health_foreign4_ms REAL,
+                health_foreign6_ok INTEGER,
+                health_foreign6_ms REAL,
+                health_china_ok INTEGER,
+                health_china_ms REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_vps_samples_ts ON vps_samples(ts);
             """
         )
     conn.close()
@@ -2148,6 +2213,553 @@ def poll_node(node: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+# --- VPS + ASUS router probes ---
+
+def _run_ssh_probe_plain(host: str, user: str, cmd: str, timeout: float = 14.0) -> Tuple[int, str, str]:
+    """Run a read-only SSH probe without multiplexing (forced-command keys)."""
+    base_cmd = [
+        "ssh", "-T",
+        "-o", "BatchMode=yes",
+        "-o", "PreferredAuthentications=publickey",
+        "-o", "ConnectTimeout=5",
+        "-o", "StrictHostKeyChecking=accept-new",
+        "-o", "LogLevel=ERROR",
+        "-o", "IdentitiesOnly=yes",
+        "-o", "ControlMaster=no",
+        "-o", "ControlPath=none",
+        "-o", "ServerAliveInterval=10",
+        "-o", "ServerAliveCountMax=2",
+        "-i", SSH_KEY,
+        f"{user}@{host}",
+        cmd,
+    ]
+    try:
+        proc = subprocess.run(
+            base_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=timeout,
+        )
+        if proc.returncode == 0:
+            return 0, proc.stdout, ""
+        err = (proc.stderr or "SSH connection failed").strip()
+        return proc.returncode, proc.stdout or "", err[:200]
+    except subprocess.TimeoutExpired:
+        return 255, "", "SSH probe timed out"
+    except Exception as exc:
+        return 255, "", str(exc)[:200]
+
+
+def _opt_int(d: Dict[str, Any], key: str) -> Optional[int]:
+    raw = str(d.get(key, "") or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(float(raw))
+    except Exception:
+        return None
+
+
+def _parse_kv_sections(raw: str) -> Dict[str, Dict[str, str]]:
+    sections: Dict[str, Dict[str, str]] = {}
+    current: Optional[str] = None
+    for line in (raw or "").splitlines():
+        s = line.strip()
+        if s.startswith("===") and s.endswith("===") and len(s) > 6:
+            current = s.strip("=").strip()
+            sections.setdefault(current, {})
+            continue
+        if current is None or "=" not in s:
+            continue
+        key, val = s.split("=", 1)
+        sections[current][key.strip()] = val.strip()
+    return sections
+
+
+def _counter_delta(prev: Optional[int], cur: Optional[int]) -> Optional[int]:
+    if prev is None or cur is None:
+        return None
+    d = cur - prev
+    return d if d >= 0 else None
+
+
+def poll_vps() -> Dict[str, Any]:
+    now = time.time()
+    ts = int(now)
+    result: Dict[str, Any] = {
+        "id": "vps",
+        "ts": ts,
+        "online": False,
+        "error": None,
+        "hostname": "",
+        "os": str(VPS_CFG.get("os") or ""),
+        "kernel": "",
+        "uptime_s": None,
+        "load": [None, None, None],
+        "nproc": None,
+        "cpu_pct": None,
+        "memory": {
+            "total_kb": None, "used_kb": None, "avail_kb": None, "free_kb": None,
+            "swap_total_kb": None, "swap_used_kb": None,
+        },
+        "disk": {
+            "size_b": None, "used_b": None, "avail_b": None, "used_pct": None,
+            "inodes_used": None, "inodes_total": None, "inodes_pct": None,
+            "read_bps": None, "write_bps": None,
+        },
+        "net": {
+            "iface": str(VPS_CFG.get("iface") or ""),
+            "rx_bps": None, "tx_bps": None, "rx_bytes": None, "tx_bytes": None,
+            "rx_packets": None, "tx_packets": None, "rx_errs": None, "tx_errs": None,
+            "rx_drops": None, "tx_drops": None,
+        },
+        "xray": {
+            "state": "unknown", "sub": "", "running": False, "restarts": None,
+            "pid": None, "started_ts": None, "uptime_s": None, "rss_kb": None,
+            "cpu_pct": None, "conns": None, "conns_v6": None, "listen": None,
+            "dns_errs_1h": None,
+        },
+    }
+    host = str(VPS_CFG.get("ssh_host") or VPS_CFG.get("ip") or "").strip()
+    user = str(VPS_CFG.get("ssh_user") or "monitor").strip()
+    if not host:
+        result["error"] = "VPS probe host not configured"
+        return result
+
+    rc, out, err = _run_ssh_probe_plain(host, user, VPS_PROBE_CMD, timeout=14.0)
+    if rc != 0 or not out.strip():
+        result["error"] = err or "VPS SSH probe failed"
+        return result
+
+    kv = _parse_kv_sections(out)
+    h = kv.get("HOST", {})
+    m = kv.get("MEM", {})
+    d = kv.get("DISK", {})
+    n = kv.get("NET", {})
+    x = kv.get("XRAY", {})
+
+    now_ts = _opt_int(h, "NOW_S") or ts
+    result["online"] = True
+    result["hostname"] = h.get("HOSTNAME") or str(VPS_CFG.get("hostname") or "")
+    result["os"] = h.get("OS") or result["os"]
+    result["kernel"] = h.get("KERNEL") or ""
+    result["uptime_s"] = _opt_int(h, "UPTIME_S")
+    result["nproc"] = _opt_int(h, "NPROC") or 1
+    load_parts = (h.get("LOAD") or "").split()
+    result["load"] = [safe_float(v) for v in (load_parts + ["", "", ""])[:3]]
+
+    mem_total = _opt_int(m, "TOTAL_KB") or 0
+    mem_avail = _opt_int(m, "AVAIL_KB")
+    if mem_avail is None:
+        mem_avail = _opt_int(m, "FREE_KB")
+    mem_used = max(0, mem_total - mem_avail) if (mem_total and mem_avail is not None) else None
+    swap_total = _opt_int(m, "SWAP_TOTAL_KB") or 0
+    swap_free = _opt_int(m, "SWAP_FREE_KB")
+    swap_used = max(0, swap_total - swap_free) if (swap_total and swap_free is not None) else None
+    result["memory"] = {
+        "total_kb": mem_total or None,
+        "used_kb": mem_used,
+        "avail_kb": mem_avail,
+        "free_kb": _opt_int(m, "FREE_KB"),
+        "swap_total_kb": swap_total or None,
+        "swap_used_kb": swap_used,
+    }
+
+    size_b = _opt_int(d, "SIZE_B")
+    used_b = _opt_int(d, "USED_B")
+    result["disk"].update({
+        "size_b": size_b,
+        "used_b": used_b,
+        "avail_b": _opt_int(d, "AVAIL_B"),
+        "used_pct": safe_float(d.get("USED_PCT", "")),
+        "inodes_used": _opt_int(d, "INODES_USED"),
+        "inodes_total": _opt_int(d, "INODES_TOTAL"),
+        "inodes_pct": safe_float(d.get("INODES_PCT", "")),
+    })
+
+    iface = n.get("IFACE") or result["net"]["iface"] or "eth0"
+    rx_bytes = _opt_int(n, "RX_BYTES")
+    tx_bytes = _opt_int(n, "TX_BYTES")
+    result["net"].update({
+        "iface": iface,
+        "rx_bytes": rx_bytes,
+        "tx_bytes": tx_bytes,
+        "rx_packets": _opt_int(n, "RX_PACKETS"),
+        "tx_packets": _opt_int(n, "TX_PACKETS"),
+        "rx_errs": _opt_int(n, "RX_ERRS"),
+        "tx_errs": _opt_int(n, "TX_ERRS"),
+        "rx_drops": _opt_int(n, "RX_DROPS"),
+        "tx_drops": _opt_int(n, "TX_DROPS"),
+    })
+
+    active_since = _opt_int(x, "ACTIVE_SINCE")
+    pid = _opt_int(x, "PID") or 0
+    listen_443 = _opt_int(x, "LISTEN_443") or 0
+    rss_kb = _opt_int(x, "RSS_KB")
+    if rss_kb is None:
+        unit_mem = _opt_int(x, "UNIT_MEM_BYTES")
+        if unit_mem and unit_mem > 0:
+            rss_kb = unit_mem // 1024
+    state = x.get("ACTIVE_STATE") or "unknown"
+    result["xray"] = {
+        "state": state,
+        "sub": x.get("SUB_STATE") or "",
+        "running": state == "active" and pid > 0 and listen_443 > 0,
+        "restarts": _opt_int(x, "NRESTARTS"),
+        "pid": pid or None,
+        "started_ts": active_since,
+        "uptime_s": max(0, now_ts - active_since) if active_since else None,
+        "rss_kb": rss_kb,
+        "cpu_pct": None,
+        "conns": _opt_int(x, "CONNS_443"),
+        "conns_v6": _opt_int(x, "CONNS_443_V6"),
+        "listen": listen_443,
+        "dns_errs_1h": _opt_int(x, "DNS_ERRS_1H"),
+    }
+
+    # Rates from counter deltas
+    prev = VPS_PREV_RAW
+    dt = (now - prev.get("ts", 0.0)) if prev else 0.0
+    if 0.0 < dt <= 900.0:
+        cpu_raw = [int(float(v)) for v in (h.get("CPU_TICKS") or "").split() if re.match(r"^\d+(\.\d+)?$", v)]
+        cpu_prev = prev.get("cpu_ticks") or []
+        if len(cpu_raw) >= 5 and len(cpu_prev) >= 5:
+            width = min(8, len(cpu_raw), len(cpu_prev))
+            deltas = [cpu_raw[i] - cpu_prev[i] for i in range(width)]
+            if all(v >= 0 for v in deltas):
+                total = sum(deltas)
+                idle = deltas[3] + (deltas[4] if width > 4 else 0)
+                if total > 0:
+                    result["cpu_pct"] = round(max(0.0, min(100.0, 100.0 * (total - idle) / total)), 1)
+
+        read_s = _opt_int(d, "READ_SECTORS")
+        write_s = _opt_int(d, "WRITE_SECTORS")
+        dr = _counter_delta(prev.get("read_sectors"), read_s)
+        dw = _counter_delta(prev.get("write_sectors"), write_s)
+        if dr is not None and dw is not None:
+            result["disk"]["read_bps"] = round(dr * 512.0 / dt, 1)
+            result["disk"]["write_bps"] = round(dw * 512.0 / dt, 1)
+
+        drx = _counter_delta(prev.get("rx_bytes"), rx_bytes)
+        dtx = _counter_delta(prev.get("tx_bytes"), tx_bytes)
+        if drx is not None and dtx is not None:
+            result["net"]["rx_bps"] = round(drx / dt, 1)
+            result["net"]["tx_bps"] = round(dtx / dt, 1)
+
+        proc_ticks = _opt_int(x, "PROC_TICKS")
+        clk = _opt_int(h, "CLK_TCK") or 100
+        pticks_prev = prev.get("proc_ticks")
+        if proc_ticks is not None and pticks_prev is not None and proc_ticks >= pticks_prev:
+            pct = 100.0 * (proc_ticks - pticks_prev) / float(clk) / dt
+            result["xray"]["cpu_pct"] = round(max(0.0, min(100.0 * (result["nproc"] or 1), pct)), 1)
+
+    VPS_PREV_RAW.clear()
+    VPS_PREV_RAW.update({
+        "ts": now,
+        "cpu_ticks": [int(float(v)) for v in (h.get("CPU_TICKS") or "").split() if re.match(r"^\d+(\.\d+)?$", v)],
+        "read_sectors": _opt_int(d, "READ_SECTORS"),
+        "write_sectors": _opt_int(d, "WRITE_SECTORS"),
+        "rx_bytes": rx_bytes,
+        "tx_bytes": tx_bytes,
+        "proc_ticks": _opt_int(x, "PROC_TICKS"),
+    })
+    return result
+
+
+def _parse_health_value(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not raw:
+        return None
+    parts = str(raw).split()
+    if not parts:
+        return None
+    ok = parts[0] == "1"
+    code = None
+    if len(parts) > 1:
+        try:
+            code = int(float(parts[1]))
+        except Exception:
+            code = None
+    ms = safe_float(parts[2]) if len(parts) > 2 else None
+    return {"ok": ok, "code": code, "ms": ms}
+
+
+def poll_router() -> Dict[str, Any]:
+    now = time.time()
+    ts = int(now)
+    result: Dict[str, Any] = {
+        "id": "router",
+        "ts": ts,
+        "online": False,
+        "error": None,
+        "model": str(ROUTER_CFG.get("model") or ROUTER_CFG.get("name") or "ASUS Router"),
+        "firmware": "",
+        "uptime_s": None,
+        "load": [None, None, None],
+        "memory": {"total_kb": None, "used_kb": None, "avail_kb": None},
+        "ping4_ms": None,
+        "ping6_ms": None,
+        "fancyss": {
+            "enabled": False, "mode": "", "node_id": "", "node_name": "", "node_server": "",
+            "failover_enable": False, "failover_strategy": "", "backup_id": "", "backup_name": "",
+            "xray_running": False, "xray_pid": None,
+            "health_age_s": None,
+            "health": {"foreign4": None, "foreign6": None, "china": None},
+        },
+    }
+    host = str(ROUTER_CFG.get("host") or "").strip()
+    user = str(ROUTER_CFG.get("user") or "").strip()
+    if not host or not user:
+        result["error"] = "Router probe not configured"
+        return result
+
+    rc, out, err = _run_ssh_probe_plain(host, user, ROUTER_PROBE_CMD, timeout=14.0)
+    if rc != 0 or not out.strip():
+        result["error"] = err or "Router SSH probe failed"
+        return result
+
+    kv = _parse_kv_sections(out)
+    r = kv.get("ROUTER", {})
+    f = kv.get("FANCYSS", {})
+    hl = kv.get("HEALTH", {})
+    pg = kv.get("PING", {})
+
+    mem_total = _opt_int(r, "MEM_TOTAL_KB") or 0
+    mem_avail = _opt_int(r, "MEM_AVAIL_KB")
+    mem_used = max(0, mem_total - mem_avail) if (mem_total and mem_avail is not None) else None
+    load_parts = (r.get("LOAD") or "").split()
+    result.update({
+        "online": True,
+        "model": r.get("MODEL") or result["model"],
+        "firmware": r.get("FIRMWARE") or "",
+        "uptime_s": _opt_int(r, "UPTIME_S"),
+        "load": [safe_float(v) for v in (load_parts + ["", "", ""])[:3]],
+        "memory": {"total_kb": mem_total or None, "used_kb": mem_used, "avail_kb": mem_avail},
+        "ping4_ms": safe_float(pg.get("PING4_MS", "")),
+        "ping6_ms": safe_float(pg.get("PING6_MS", "")),
+        "fancyss": {
+            "enabled": (f.get("ENABLE") or "") == "1",
+            "mode": f.get("MODE") or "",
+            "node_id": f.get("NODE_ID") or "",
+            "node_name": f.get("NODE_NAME") or "",
+            "node_server": f.get("NODE_SERVER") or "",
+            "failover_enable": (f.get("FAILOVER_ENABLE") or "") == "1",
+            "failover_strategy": f.get("FAILOVER_STRATEGY") or "",
+            "backup_id": f.get("BACKUP_ID") or "",
+            "backup_name": f.get("BACKUP_NAME") or "",
+            "xray_running": (f.get("XRAY_RUNNING") or "") == "1",
+            "xray_pid": _opt_int(f, "XRAY_PID"),
+            "health_age_s": safe_float(hl.get("HEALTH_AGE_S", "")),
+            "health": {
+                "foreign4": _parse_health_value(hl.get("HEALTH_FOREIGN4")),
+                "foreign6": _parse_health_value(hl.get("HEALTH_FOREIGN6")),
+                "china": _parse_health_value(hl.get("HEALTH_CHINA")),
+            },
+        },
+    })
+    return result
+
+
+def persist_vps_sample() -> None:
+    with STATE_LOCK:
+        v = VPS_LIVE
+        r = ROUTER_LIVE
+    if not v:
+        return
+    ts = int(v.get("ts") or time.time())
+    mem = v.get("memory") or {}
+    disk = v.get("disk") or {}
+    net = v.get("net") or {}
+    xray = v.get("xray") or {}
+    router_ok = bool(r and r.get("online"))
+    f = (r or {}).get("fancyss") or {}
+    health = f.get("health") or {}
+    h4 = health.get("foreign4") or {}
+    h6 = health.get("foreign6") or {}
+    hc = health.get("china") or {}
+    rmem = (r or {}).get("memory") or {}
+    rload = (r or {}).get("load") or [None, None, None]
+
+    conn = get_db()
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO vps_samples (
+                ts, online, cpu_pct, load_1m, mem_used_kb, mem_total_kb, mem_avail_kb,
+                swap_used_kb, swap_total_kb, disk_used_b, disk_size_b, disk_used_pct,
+                disk_read_bps, disk_write_bps, net_rx_bps, net_tx_bps, net_rx_bytes, net_tx_bytes,
+                xray_running, xray_restarts, xray_conns, xray_conns_v6, xray_cpu_pct, xray_rss_kb,
+                xray_uptime_s, xray_dns_errs,
+                router_online, router_uptime_s, router_load_1m, router_mem_used_kb, router_mem_total_kb,
+                ping4_ms, ping6_ms,
+                fancyss_enabled, fancyss_node_id, fancyss_node_name, fancyss_failover,
+                fancyss_backup_id, fancyss_backup_name, fancyss_health_age_s,
+                health_foreign4_ok, health_foreign4_ms, health_foreign6_ok, health_foreign6_ms,
+                health_china_ok, health_china_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                ts,
+                1 if v.get("online") else 0,
+                v.get("cpu_pct"),
+                (v.get("load") or [None])[0],
+                mem.get("used_kb"),
+                mem.get("total_kb"),
+                mem.get("avail_kb"),
+                mem.get("swap_used_kb"),
+                mem.get("swap_total_kb"),
+                disk.get("used_b"),
+                disk.get("size_b"),
+                disk.get("used_pct"),
+                disk.get("read_bps"),
+                disk.get("write_bps"),
+                net.get("rx_bps"),
+                net.get("tx_bps"),
+                net.get("rx_bytes"),
+                net.get("tx_bytes"),
+                1 if xray.get("running") else 0,
+                xray.get("restarts"),
+                xray.get("conns"),
+                xray.get("conns_v6"),
+                xray.get("cpu_pct"),
+                xray.get("rss_kb"),
+                xray.get("uptime_s"),
+                xray.get("dns_errs_1h"),
+                1 if router_ok else 0,
+                (r or {}).get("uptime_s"),
+                rload[0] if rload else None,
+                rmem.get("used_kb"),
+                rmem.get("total_kb"),
+                (r or {}).get("ping4_ms"),
+                (r or {}).get("ping6_ms"),
+                1 if f.get("enabled") else 0,
+                f.get("node_id") or "",
+                f.get("node_name") or "",
+                1 if f.get("failover_enable") else 0,
+                f.get("backup_id") or "",
+                f.get("backup_name") or "",
+                f.get("health_age_s"),
+                1 if h4.get("ok") else 0 if h4 else None,
+                h4.get("ms"),
+                1 if h6.get("ok") else 0 if h6 else None,
+                h6.get("ms"),
+                1 if hc.get("ok") else 0 if hc else None,
+                hc.get("ms"),
+            ),
+        )
+        if ts % 300 < POLL_INTERVAL:
+            conn.execute("DELETE FROM vps_samples WHERE ts < ?", (ts - RETENTION_DAYS * 86400,))
+    conn.close()
+
+
+def run_vps_poll_once() -> None:
+    global VPS_LAST_POLL_TS, VPS_LAST_DURATION_MS, VPS_POLL_IN_PROGRESS
+    if not VPS_CFG:
+        return
+    with STATE_LOCK:
+        if VPS_POLL_IN_PROGRESS:
+            return
+        VPS_POLL_IN_PROGRESS = True
+    t0 = time.time()
+    try:
+        results: Dict[str, Dict[str, Any]] = {}
+
+        def worker(key: str, fn: Any) -> None:
+            try:
+                results[key] = fn()
+            except Exception as exc:
+                results[key] = {
+                    "id": key, "ts": int(time.time()), "online": False,
+                    "error": str(exc)[:200],
+                }
+
+        threads = [threading.Thread(target=worker, args=("vps", poll_vps), daemon=True)]
+        if ROUTER_CFG:
+            threads.append(threading.Thread(target=worker, args=("router", poll_router), daemon=True))
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=16)
+        with STATE_LOCK:
+            if "vps" in results:
+                VPS_LIVE.clear()
+                VPS_LIVE.update(results["vps"])
+            if "router" in results:
+                ROUTER_LIVE.clear()
+                ROUTER_LIVE.update(results["router"])
+            VPS_LAST_POLL_TS = time.time()
+            VPS_LAST_DURATION_MS = int(round((VPS_LAST_POLL_TS - t0) * 1000))
+            VPS_METRICS_CACHE.clear()
+        persist_vps_sample()
+    finally:
+        with STATE_LOCK:
+            VPS_POLL_IN_PROGRESS = False
+
+
+def build_vps_summary() -> Dict[str, Any]:
+    now = time.time()
+    with STATE_LOCK:
+        vps = dict(VPS_LIVE) if VPS_LIVE else None
+        router = dict(ROUTER_LIVE) if ROUTER_LIVE else None
+        last_ts = int(VPS_LAST_POLL_TS)
+        poll_ms = VPS_LAST_DURATION_MS
+    if not vps:
+        vps = {
+            "id": "vps", "ts": 0, "online": False,
+            "error": "Waiting for first VPS poll..." if VPS_CFG else "VPS probe not configured",
+            "load": [None, None, None],
+            "memory": {}, "disk": {}, "net": {},
+            "xray": {"state": "unknown", "running": False},
+        }
+    if router is None and ROUTER_CFG:
+        router = {"id": "router", "ts": 0, "online": False, "error": "Waiting for first router poll..."}
+
+    monthly = float(VPS_CFG.get("monthly_usd") or 0.0)
+    cap_hours = float(VPS_CFG.get("month_hours_cap") or 672.0)
+    created_ts = int(VPS_CFG.get("created_ts") or 0)
+    hourly = (monthly / cap_hours) if (monthly and cap_hours) else 0.0
+    elapsed_h = max(0.0, (now - created_ts) / 3600.0) if created_ts else None
+    accrued = (elapsed_h * hourly) if (elapsed_h is not None and hourly) else None
+    cost = {
+        "monthly_usd": monthly,
+        "hourly_usd": round(hourly, 6) if hourly else None,
+        "month_hours_cap": cap_hours,
+        "created_ts": created_ts or None,
+        "elapsed_hours": round(elapsed_h, 3) if elapsed_h is not None else None,
+        "accrued_usd": round(accrued, 4) if accrued is not None else None,
+        "estimated": True,
+    }
+    meta = {
+        "name": str(VPS_CFG.get("name") or "Seoul VPS"),
+        "provider": str(VPS_CFG.get("provider") or "Vultr"),
+        "region": str(VPS_CFG.get("region") or ""),
+        "plan": str(VPS_CFG.get("plan") or ""),
+        "os": str(VPS_CFG.get("os") or ""),
+        "ip": str(VPS_CFG.get("ip") or ""),
+        "ipv6": str(VPS_CFG.get("ipv6") or ""),
+        "iface": str(VPS_CFG.get("iface") or ""),
+        "router_name": str(ROUTER_CFG.get("name") or "ASUS Router"),
+    }
+    bandwidth = {
+        "plan_gb": VPS_CFG.get("bandwidth_plan_gb"),
+        "pool_gb": VPS_CFG.get("bandwidth_pool_gb"),
+        "overage_usd_per_gb": VPS_CFG.get("bandwidth_overage_usd_per_gb"),
+    }
+    return {
+        "server_ts": int(now),
+        "ts": last_ts,
+        "poll_interval": POLL_INTERVAL,
+        "poll_ms": poll_ms,
+        "meta": meta,
+        "vps": vps,
+        "router": router,
+        "cost": cost,
+        "bandwidth": bandwidth,
+        "billing": {"api_configured": False},
+    }
+
+
 def persist_poll_results(results: List[Dict[str, Any]]) -> None:
     now_ts = int(time.time())
     cutoff_ts = now_ts - RETENTION_DAYS * 86400
@@ -2362,7 +2974,13 @@ def run_poll_once() -> List[Dict[str, Any]]:
 def poller_loop(stop_event: threading.Event) -> None:
     while not stop_event.is_set():
         try:
-            run_poll_once()
+            threads = [threading.Thread(target=run_poll_once, daemon=True)]
+            if VPS_CFG:
+                threads.append(threading.Thread(target=run_vps_poll_once, daemon=True))
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=20)
         except Exception as exc:
             sys.stderr.write(f"[poller] error: {exc}\n")
             sys.stderr.flush()
@@ -2452,6 +3070,9 @@ class SparkMonitorHandler(BaseHTTPRequestHandler):
                 online_cnt = sum(1 for n in NODES if (LIVE_STATE.get(n["id"]) or {}).get("online"))
                 last_p = int(LAST_POLL_TS)
                 poll_ms = LAST_POLL_DURATION_MS
+                vps_online = bool(VPS_LIVE.get("online"))
+                router_online = bool(ROUTER_LIVE.get("online"))
+                vps_last_p = int(VPS_LAST_POLL_TS)
             self._send_json(
                 {
                     "ok": True,
@@ -2460,6 +3081,9 @@ class SparkMonitorHandler(BaseHTTPRequestHandler):
                     "poll_ms": poll_ms,
                     "nodes_online": online_cnt,
                     "nodes_total": len(NODES),
+                    "vps_online": vps_online,
+                    "router_online": router_online,
+                    "last_vps_poll_ts": vps_last_p,
                 }
             )
             return
@@ -2537,6 +3161,46 @@ class SparkMonitorHandler(BaseHTTPRequestHandler):
             self._send_bytes(raw, gz, "application/json; charset=utf-8", cache_control="no-cache", etag=etag)
             return
 
+        if path == "/api/vps/summary":
+            self._send_json(build_vps_summary())
+            return
+
+        if path == "/api/vps/metrics":
+            try:
+                hours = round(max(0.25, min(168.0, float(qs.get("hours", ["6"])[0]))), 2)
+            except Exception:
+                hours = 6.0
+            now_f = time.time()
+            with STATE_LOCK:
+                cached = VPS_METRICS_CACHE.get(hours)
+                if cached and (now_f - cached["ts"]) < 30.0:
+                    self._send_bytes(cached["raw"], cached["gz"], "application/json; charset=utf-8",
+                                     cache_control="no-cache", etag=cached["etag"])
+                    return
+            since_ts = int(now_f - hours * 3600)
+            conn = get_db()
+            rows = conn.execute(
+                """
+                SELECT ts, online, cpu_pct, load_1m, mem_used_kb, mem_total_kb, disk_used_pct,
+                       disk_read_bps, disk_write_bps, net_rx_bps, net_tx_bps, ping4_ms, ping6_ms,
+                       health_foreign4_ok, health_foreign4_ms, health_foreign6_ok, health_foreign6_ms,
+                       xray_conns, xray_conns_v6, xray_running, router_online
+                FROM vps_samples
+                WHERE ts >= ?
+                ORDER BY ts ASC
+                """,
+                (since_ts,),
+            ).fetchall()
+            conn.close()
+            rows_out = downsample_rows([dict(r) for r in rows], 180)
+            raw = json.dumps({"hours": hours, "rows": rows_out}, ensure_ascii=False).encode("utf-8")
+            gz = gzip.compress(raw, compresslevel=5)
+            etag = f'"{hashlib.md5(raw).hexdigest()[:16]}"'
+            with STATE_LOCK:
+                VPS_METRICS_CACHE[hours] = {"ts": now_f, "raw": raw, "gz": gz, "etag": etag}
+            self._send_bytes(raw, gz, "application/json; charset=utf-8", cache_control="no-cache", etag=etag)
+            return
+
         if path == "/api/sessions":
             node = (qs.get("node", [""])[0] or "").strip()
             category = (qs.get("category", [""])[0] or "").strip()
@@ -2598,6 +3262,7 @@ class SparkMonitorHandler(BaseHTTPRequestHandler):
 
         if path == "/api/poll":
             run_poll_once()
+            run_vps_poll_once()
             self._send_json({"ok": True, "ts": int(time.time())})
             return
 

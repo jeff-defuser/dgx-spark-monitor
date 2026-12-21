@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>DGX Spark · NeXT Monitor</title>
+<link rel="icon" href="data:," />
+<title>Monitor All · NeXT Monitor</title>
 <style>
   :root, [data-theme="next"] {
     --desk: #b7bcc3;
@@ -763,6 +764,131 @@
   .field label { display: block; font-size: 11px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
   .field input, .field select, .field textarea { width: 100%; }
   .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+  /* Monitor All scope tabs */
+  .scope-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .scope-tab {
+    padding: 8px 22px;
+    font-size: 13px;
+    font-weight: 700;
+    background: var(--win-bg-2);
+    color: var(--text-2);
+    border: 1px solid var(--frame);
+    box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .scope-tab:hover { background: var(--btn-hover); color: var(--text); }
+  .scope-tab.active {
+    background: var(--titlebar);
+    color: var(--titlebar-fg);
+    box-shadow: inset 1px 1px 0 #4b5563, inset -1px -1px 0 #000000;
+  }
+  .scope-tab.active:hover { background: #2c3138; color: #ffffff; }
+  .scope-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+    border: 1px solid rgba(0, 0, 0, 0.35);
+    display: inline-block;
+  }
+  .scope-dot.off { background: var(--red); }
+  .scope-panel { display: none; }
+  .scope-panel.active { display: block; }
+
+  /* VPS page */
+  .section-gap { margin-bottom: 14px; }
+  .ip-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .ip-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text);
+    background: var(--well);
+    padding: 3px 6px 3px 8px;
+    border-top: 1px solid var(--bevel-lo);
+    border-left: 1px solid var(--bevel-lo);
+    border-right: 1px solid var(--bevel-hi);
+    border-bottom: 1px solid var(--bevel-hi);
+    word-break: break-all;
+  }
+  .ip-chip .ip-tag { color: var(--text-3); font-weight: 700; font-size: 10px; }
+  .ip-chip button { padding: 1px 6px; font-size: 10px; }
+  .diag-list { display: flex; flex-direction: column; gap: 6px; }
+  .diag-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 9px;
+    background: var(--well);
+    border-top: 1px solid var(--bevel-lo);
+    border-left: 1px solid var(--bevel-lo);
+    border-right: 1px solid var(--bevel-hi);
+    border-bottom: 1px solid var(--bevel-hi);
+    font-size: 11.5px;
+  }
+  .diag-k {
+    color: var(--text-3);
+    font-weight: 700;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  .diag-v { font-family: var(--mono); text-align: right; word-break: break-word; }
+  .diag-v .dot { margin-right: 5px; vertical-align: -1px; }
+  .chip-ok { color: var(--green); font-weight: 700; }
+  .chip-bad { color: var(--red); font-weight: 700; }
+  .chip-warn { color: var(--amber); font-weight: 700; }
+  .vps-2col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  @media (max-width: 540px) { .vps-2col { grid-template-columns: 1fr; } }
+  .vps-subhead {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-3);
+    margin: 10px 0 6px;
+  }
+  .notice {
+    padding: 7px 9px;
+    background: var(--well);
+    border-top: 1px solid var(--bevel-lo);
+    border-left: 1px solid var(--bevel-lo);
+    border-right: 1px solid var(--bevel-hi);
+    border-bottom: 1px solid var(--bevel-hi);
+    font-size: 11px;
+    color: var(--text-2);
+    line-height: 1.55;
+  }
+  .notice b { color: var(--text); }
+  .err-banner {
+    display: none;
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    background: var(--red-bg);
+    border: 1px solid var(--red);
+    color: var(--red);
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+  .err-banner.show { display: block; }
+  .tb-badge.warn { background: #4a3208; color: #fde68a; border-color: #f59e0b; }
 </style>
 </head>
 <body>
@@ -772,12 +898,12 @@
     <div class="workspace-inner">
       <div class="brand">
         <div class="next-cube" aria-hidden="true">
-          <span class="nc-1">S</span><span class="nc-2">P</span>
-          <span class="nc-3">G</span><span class="nc-4">B</span>
+          <span class="nc-1">M</span><span class="nc-2">O</span>
+          <span class="nc-3">N</span><span class="nc-4">A</span>
         </div>
         <div>
-          <h1>DGX Spark Monitor</h1>
-          <div class="brand-sub" id="brand-sub">NVIDIA DGX Spark Cluster Monitor</div>
+          <h1>Monitor All</h1>
+          <div class="brand-sub" id="brand-sub">DGX Sparks · Seoul VPS · hosted on DS218+</div>
         </div>
       </div>
       <div class="header-controls">
@@ -792,6 +918,14 @@
     </div>
   </div>
 
+  <!-- Monitor All scope switch -->
+  <nav class="scope-tabs" role="tablist" aria-label="Monitor scope">
+    <button class="scope-tab active" data-scope="sparks" onclick="switchScope('sparks')"><span class="scope-dot" id="scope-dot-sparks"></span>DGX Sparks</button>
+    <button class="scope-tab" data-scope="vps" onclick="switchScope('vps')"><span class="scope-dot off" id="scope-dot-vps"></span>VPS</button>
+  </nav>
+
+  <!-- ===== DGX SPARKS SCOPE ===== -->
+  <div id="scope-sparks" class="scope-panel active">
   <!-- Folder Tabs -->
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="overview" onclick="switchTab('overview')">Overview</button>
@@ -921,6 +1055,112 @@
       </div>
     </div>
   </section>
+  </div>
+
+  <!-- ===== VPS SCOPE ===== -->
+  <div id="scope-vps" class="scope-panel">
+    <div class="err-banner" id="vps-error"></div>
+
+    <div class="next-window section-gap">
+      <div class="next-titlebar">
+        <div class="tb-left">
+          <span class="tb-box"></span>
+          <span class="tb-title" id="vps-title">Seoul VPS</span>
+          <span class="tb-sub" id="vps-sub">Vultr · Seoul, South Korea</span>
+        </div>
+        <div class="tb-badges">
+          <span class="tb-badge warn" id="vps-xray-badge">XRAY —</span>
+          <span class="tb-badge warn" id="vps-badge">WAITING</span>
+        </div>
+      </div>
+      <div class="next-body">
+        <div class="metrics-row" id="vps-metrics-1"></div>
+        <div class="metrics-row" id="vps-metrics-2"></div>
+        <div id="vps-bars"></div>
+        <div class="ip-strip" id="vps-ip-strip"></div>
+        <div class="subtle mono" id="vps-identity" style="margin-top:8px;"></div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="next-window">
+        <div class="next-titlebar">
+          <div class="tb-left">
+            <span class="tb-box"></span>
+            <span class="tb-title">Router · fancyss</span>
+            <span class="tb-sub" id="router-sub">ASUS RT-AX88U</span>
+          </div>
+          <div class="tb-badges">
+            <span class="tb-badge warn" id="fancyss-badge">FANCSYSS —</span>
+            <span class="tb-badge warn" id="router-badge">WAITING</span>
+          </div>
+        </div>
+        <div class="next-body" id="router-body"></div>
+      </div>
+
+      <div class="next-window">
+        <div class="next-titlebar">
+          <div class="tb-left">
+            <span class="tb-box"></span>
+            <span class="tb-title">Usage &amp; Charges</span>
+          </div>
+          <span class="tb-sub">estimated · Vultr API later</span>
+        </div>
+        <div class="next-body" id="billing-body"></div>
+      </div>
+    </div>
+
+    <div class="next-window">
+      <div class="next-titlebar">
+        <div class="tb-left">
+          <span class="tb-box"></span>
+          <span class="tb-title">VPS &amp; Proxy Telemetry</span>
+        </div>
+        <span class="tb-sub">SQLite 7-day ring</span>
+      </div>
+      <div class="next-body">
+        <div class="charts-toolbar">
+          <div class="muted">15s samples · router latency + fancyss health probes</div>
+          <select id="vps-chart-hours" onchange="loadVpsMetrics()">
+            <option value="1">Last 1 hour</option>
+            <option value="6" selected>Last 6 hours</option>
+            <option value="24">Last 24 hours</option>
+            <option value="72">Last 3 days</option>
+          </select>
+        </div>
+        <div class="charts-grid">
+          <div class="well chart-box">
+            <div class="chart-title"><span>CPU Usage</span><span class="subtle mono">%</span></div>
+            <svg class="sparkline" id="vps-chart-cpu" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>Memory Used</span><span class="subtle mono">MiB</span></div>
+            <svg class="sparkline" id="vps-chart-mem" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>Network Throughput</span><span class="subtle mono">Mbps</span></div>
+            <div class="legend" style="font-size:10px;margin-bottom:2px;"><span><i class="swatch" style="background:#0d8a55;"></i>TX out</span><span><i class="swatch" style="background:#1d4ed8;"></i>RX in</span></div>
+            <svg class="sparkline" id="vps-chart-net" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>Router → VPS Ping</span><span class="subtle mono">ms</span></div>
+            <div class="legend" style="font-size:10px;margin-bottom:2px;"><span><i class="swatch" style="background:#0d8a55;"></i>IPv4</span><span><i class="swatch" style="background:#1d4ed8;"></i>IPv6</span></div>
+            <svg class="sparkline" id="vps-chart-ping" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>Fancyss Health Probe</span><span class="subtle mono">ms</span></div>
+            <div class="legend" style="font-size:10px;margin-bottom:2px;"><span><i class="swatch" style="background:#0d8a55;"></i>Foreign IPv4</span><span><i class="swatch" style="background:#1d4ed8;"></i>Foreign IPv6</span></div>
+            <svg class="sparkline" id="vps-chart-health" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>Xray Connections</span><span class="subtle mono">count</span></div>
+            <div class="legend" style="font-size:10px;margin-bottom:2px;"><span><i class="swatch" style="background:#0d8a55;"></i>Total</span><span><i class="swatch" style="background:#1d4ed8;"></i>IPv6</span></div>
+            <svg class="sparkline" id="vps-chart-conns" viewBox="0 0 320 105"></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- Session Modal -->
@@ -1068,7 +1308,7 @@ let schedulesCache = [];
 let searchTimer = null;
 let privacyMode = localStorage.getItem('spark_privacy') === '1';
 let selectedVideoSource = 'auto';
-let brandSubtitle = 'NVIDIA DGX Spark Cluster Monitor';
+let brandSubtitle = 'DGX Sparks · Seoul VPS · hosted on DS218+';
 let overviewEtag = '';
 let clusterModeCache = { current: 'idle', roles: {}, switching: {} };
 let clusterRolesCache = {};
@@ -1076,6 +1316,8 @@ let modeSwitching = false;
 let ablitSwitching = false;
 let ablitCache = { switching: {} };
 let ablitPolling = false;
+let currentScope = localStorage.getItem('monitor_scope') === 'vps' ? 'vps' : 'sparks';
+let vpsCache = null;
 
 function selectVideoSource(src) {
   selectedVideoSource = src;
@@ -1116,7 +1358,7 @@ function applyPrivacyUI() {
   const sub = document.getElementById('brand-sub');
   if (sub) {
     sub.textContent = privacyMode
-      ? 'spark-01 · spark-02 · [masked]'
+      ? 'spark-01 · spark-02 · vps [masked]'
       : brandSubtitle;
   }
 }
@@ -1131,6 +1373,7 @@ function togglePrivacy() {
   }
   if (currentTab === 'history') renderSessions();
   if (currentTab === 'schedule') renderSchedules();
+  if (vpsCache) renderVpsSummary(vpsCache);
 }
 
 function esc(s) {
@@ -1205,6 +1448,24 @@ function switchTab(tab) {
   if (tab === 'history') loadSessions();
   if (tab === 'schedule') loadSchedules();
   if (tab === 'overview') { loadOverview(); loadMetrics(); }
+}
+
+function switchScope(scope, initial) {
+  if (scope !== 'vps') scope = 'sparks';
+  currentScope = scope;
+  localStorage.setItem('monitor_scope', scope);
+  document.querySelectorAll('.scope-tab').forEach(el => el.classList.toggle('active', el.dataset.scope === scope));
+  document.querySelectorAll('.scope-panel').forEach(el => el.classList.toggle('active', el.id === 'scope-' + scope));
+  if (scope === 'vps') {
+    loadVpsSummary();
+    loadVpsMetrics();
+  } else if (!initial) {
+    loadOverview();
+    loadMetrics();
+    if (currentTab === 'history') loadSessions();
+    if (currentTab === 'schedule') loadSchedules();
+  }
+  updateFreshness();
 }
 
 async function loadOverview(force = false) {
@@ -1757,6 +2018,379 @@ function drawChart(svgId, s1, s2, getter, minY, maxY, fmtY) {
   `;
 }
 
+// --- VPS scope ---
+function fmtBytes(n) {
+  if (n == null || isNaN(n)) return '—';
+  n = Number(n);
+  if (n >= 1e12) return (n / 1e12).toFixed(2) + ' TB';
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + ' GB';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + ' kB';
+  return n.toFixed(0) + ' B';
+}
+function fmtRate(bps) {
+  if (bps == null || isNaN(bps)) return '—';
+  const v = Number(bps) * 8;
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + ' Gbps';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + ' Mbps';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + ' kbps';
+  return v.toFixed(0) + ' bps';
+}
+function fmtByteRate(bps) {
+  if (bps == null || isNaN(bps)) return '—';
+  const v = Number(bps);
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + ' GB/s';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + ' MB/s';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + ' kB/s';
+  return v.toFixed(0) + ' B/s';
+}
+function fmtKbMb(kb) { return kb == null || isNaN(kb) ? '—' : (Number(kb) / 1024).toFixed(0) + ' MB'; }
+function fmtUptime(sec) {
+  if (sec == null || isNaN(sec)) return '—';
+  sec = Math.max(0, Math.floor(Number(sec)));
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+function fmtUsd(v) {
+  if (v == null || isNaN(v)) return '—';
+  return '$' + (Number(v) < 1 ? Number(v).toFixed(3) : Number(v).toFixed(2));
+}
+function fmtMs(v) { return v == null || isNaN(v) ? '—' : Number(v).toFixed(Number(v) >= 100 ? 0 : 1) + ' ms'; }
+function maskIpText(s) {
+  if (!s) return '—';
+  if (!privacyMode) return String(s);
+  return String(s).includes(':') ? '2001:db8::[masked]' : '203.0.113.[masked]';
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); done(); } catch (e) {}
+  document.body.removeChild(ta);
+}
+function copyIp(btn) {
+  const text = btn.getAttribute('data-ip') || '';
+  const done = () => {
+    const old = btn.textContent;
+    btn.textContent = 'Copied';
+    setTimeout(() => { if (btn.isConnected) btn.textContent = old; }, 1200);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+function vpsMetric(label, val, sub, cls) {
+  return `<div class="well metric-box"><div class="metric-label">${esc(label)}</div><div class="metric-val ${cls || ''}">${esc(val)}</div><div class="metric-sub">${esc(sub || '')}</div></div>`;
+}
+
+async function loadVpsSummary() {
+  try {
+    const res = await fetch('/api/vps/summary', { cache: 'no-store' });
+    const data = await res.json();
+    lastPollTs = data.ts || 0;
+    updateFreshness();
+    renderVpsSummary(data);
+  } catch (e) {
+    const errEl = document.getElementById('vps-error');
+    if (errEl) { errEl.textContent = 'Monitor API unreachable'; errEl.classList.add('show'); }
+  }
+}
+
+function renderVpsSummary(d) {
+  vpsCache = d;
+  const v = d.vps || {};
+  const meta = d.meta || {};
+  const x = v.xray || {};
+  const mem = v.memory || {};
+  const disk = v.disk || {};
+  const net = v.net || {};
+  const load = v.load || [null, null, null];
+
+  document.getElementById('vps-title').textContent = meta.name || 'VPS';
+  document.getElementById('vps-sub').textContent = [meta.provider, meta.region, meta.plan].filter(Boolean).join(' · ');
+
+  const badge = document.getElementById('vps-badge');
+  badge.className = 'tb-badge ' + (v.online ? 'online' : 'offline');
+  badge.textContent = v.online ? 'ONLINE' : 'OFFLINE';
+  const xb = document.getElementById('vps-xray-badge');
+  if (!v.online) {
+    xb.className = 'tb-badge warn';
+    xb.textContent = 'XRAY —';
+  } else if (x.running) {
+    xb.className = 'tb-badge llm-live';
+    xb.textContent = 'XRAY ACTIVE · ' + (x.restarts != null ? x.restarts : '—') + ' RESTARTS';
+  } else {
+    xb.className = 'tb-badge offline';
+    xb.textContent = 'XRAY DOWN';
+  }
+  const dot = document.getElementById('scope-dot-vps');
+  if (dot) dot.className = 'scope-dot' + (v.online ? '' : ' off');
+
+  const errEl = document.getElementById('vps-error');
+  if (!v.online && v.error) {
+    errEl.textContent = 'VPS probe error: ' + (privacyMode ? '[hidden]' : v.error);
+    errEl.classList.add('show');
+  } else {
+    errEl.classList.remove('show');
+  }
+
+  const memPct = (mem.used_kb != null && mem.total_kb) ? Math.min(100, mem.used_kb / mem.total_kb * 100) : null;
+  const diskPct = disk.used_pct != null ? disk.used_pct : ((disk.used_b != null && disk.size_b) ? disk.used_b / disk.size_b * 100 : null);
+  const conns = x.conns;
+  const conns6 = x.conns_v6;
+  const conns4 = (conns != null && conns6 != null) ? Math.max(0, conns - conns6) : null;
+
+  document.getElementById('vps-metrics-1').innerHTML = [
+    vpsMetric('CPU Usage', v.cpu_pct != null ? v.cpu_pct.toFixed(1) + '%' : '—',
+      `load ${load[0] != null ? load[0].toFixed(2) : '—'} · ${v.nproc || '—'} vCPU`),
+    vpsMetric('Memory', memPct != null ? memPct.toFixed(0) + '%' : '—',
+      `${fmtKbMb(mem.used_kb)} / ${fmtKbMb(mem.total_kb)} used`),
+    vpsMetric('Disk /', diskPct != null ? Number(diskPct).toFixed(0) + '%' : '—',
+      `${fmtBytes(disk.used_b)} / ${fmtBytes(disk.size_b)}`),
+    vpsMetric('TX Throughput', fmtRate(net.tx_bps), `RX ${fmtRate(net.rx_bps)} · ${net.iface || ''}`),
+  ].join('');
+
+  document.getElementById('vps-metrics-2').innerHTML = [
+    vpsMetric('RX Throughput', fmtRate(net.rx_bps), `TX ${fmtRate(net.tx_bps)}`),
+    vpsMetric('Xray Conns', conns != null ? String(conns) : '—',
+      `IPv6 ${conns6 != null ? conns6 : '—'} · IPv4 ${conns4 != null ? conns4 : '—'}`),
+    vpsMetric('Xray CPU', x.cpu_pct != null ? x.cpu_pct.toFixed(1) + '%' : '—',
+      `RSS ${fmtBytes(x.rss_kb != null ? x.rss_kb * 1024 : null)} · ${x.dns_errs_1h != null ? x.dns_errs_1h : 0} DNS errs/1h`),
+    vpsMetric('Uptime', fmtUptime(v.uptime_s),
+      `${(v.kernel || '').split('-')[0] || 'Linux'} · xray ${fmtUptime(x.uptime_s)}`),
+  ].join('');
+
+  document.getElementById('vps-bars').innerHTML = `
+    <div class="bar-block">
+      <div class="bar-header"><span>Memory</span><span class="mono">${fmtKbMb(mem.used_kb)} / ${fmtKbMb(mem.total_kb)}${memPct != null ? ' (' + memPct.toFixed(0) + '%)' : ''}</span></div>
+      <div class="bar-track"><div class="bar-fill blue-fill" style="width:${memPct != null ? memPct.toFixed(1) : 0}%"></div></div>
+      <div class="bar-foot"><span>avail ${fmtKbMb(mem.avail_kb)} · swap ${fmtKbMb(mem.swap_used_kb)} / ${fmtKbMb(mem.swap_total_kb)}</span><span>xray RSS ${fmtBytes(x.rss_kb != null ? x.rss_kb * 1024 : null)}</span></div>
+    </div>
+    <div class="bar-block">
+      <div class="bar-header"><span>Disk /</span><span class="mono">${fmtBytes(disk.used_b)} / ${fmtBytes(disk.size_b)}${diskPct != null ? ' (' + Number(diskPct).toFixed(0) + '%)' : ''}</span></div>
+      <div class="bar-track"><div class="bar-fill purple-fill" style="width:${diskPct != null ? Math.min(100, Number(diskPct)).toFixed(1) : 0}%"></div></div>
+      <div class="bar-foot"><span>read ${fmtByteRate(disk.read_bps)} · write ${fmtByteRate(disk.write_bps)}</span><span>inodes ${disk.inodes_pct != null ? Number(disk.inodes_pct).toFixed(0) + '%' : '—'}</span></div>
+    </div>
+  `;
+
+  const ipChips = [];
+  if (meta.ip) ipChips.push(`<span class="ip-chip"><span class="ip-tag">IPv4</span>${esc(maskIpText(meta.ip))}<button class="sm" data-ip="${esc(meta.ip)}" onclick="copyIp(this)">Copy</button></span>`);
+  if (meta.ipv6) ipChips.push(`<span class="ip-chip"><span class="ip-tag">IPv6</span>${esc(maskIpText(meta.ipv6))}<button class="sm" data-ip="${esc(meta.ipv6)}" onclick="copyIp(this)">Copy</button></span>`);
+  document.getElementById('vps-ip-strip').innerHTML = ipChips.join('');
+  document.getElementById('vps-identity').textContent =
+    `${privacyMode ? 'vps-01' : (v.hostname || meta.hostname || 'seoul')} · ${v.os || ''} · xray pid ${x.pid || '—'} · poll ${d.poll_ms != null ? d.poll_ms + ' ms' : '—'}`;
+
+  renderRouter(d);
+  renderBilling(d);
+}
+
+function renderRouter(d) {
+  const r = d.router || {};
+  const rc = r.fancyss || {};
+  const health = rc.health || {};
+  const rBadge = document.getElementById('router-badge');
+  rBadge.className = 'tb-badge ' + (r.online ? 'online' : (r.error ? 'offline' : 'warn'));
+  rBadge.textContent = r.online ? 'ONLINE' : (r.error ? 'OFFLINE' : 'WAITING');
+  const fb = document.getElementById('fancyss-badge');
+  if (!r.online) {
+    fb.className = 'tb-badge warn';
+    fb.textContent = 'FANCSYSS —';
+  } else if (rc.enabled && rc.xray_running) {
+    fb.className = 'tb-badge online';
+    fb.textContent = 'FANCSYSS ON';
+  } else if (rc.enabled) {
+    fb.className = 'tb-badge warn';
+    fb.textContent = 'FANCSYSS · XRAY DOWN';
+  } else {
+    fb.className = 'tb-badge offline';
+    fb.textContent = 'FANCSYSS OFF';
+  }
+  document.getElementById('router-sub').textContent = r.online
+    ? [r.model, r.firmware ? 'Merlin ' + r.firmware : ''].filter(Boolean).join(' · ')
+    : ((d.meta && d.meta.router_name) || 'ASUS Router');
+
+  const body = document.getElementById('router-body');
+  if (!r.online) {
+    body.innerHTML = `<div class="well empty-state">${esc(r.error ? (privacyMode ? 'Router probe unreachable' : 'Router probe unreachable: ' + r.error) : 'Collecting router + fancyss data...')}</div>`;
+    return;
+  }
+  const h4 = health.foreign4, h6 = health.foreign6, hc = health.china;
+  const probeVal = h => !h ? '—' : (h.ok ? (h.ms != null ? fmtMs(h.ms) : 'OK') : 'FAIL');
+  const probeCls = h => !h ? '' : (h.ok ? '' : 'hot');
+  const probeSub = (h, extra) => !h ? 'no data' : `${h.code != null ? h.code : '—'} ${h.ok ? 'OK' : 'failed'}${extra || ''}`;
+  const age = rc.health_age_s != null ? Math.max(0, Math.round(rc.health_age_s)) + 's ago' : '—';
+  const mem = r.memory || {};
+  const memPct = mem.total_kb ? Math.min(100, (mem.used_kb || 0) / mem.total_kb * 100) : null;
+  const load = r.load || [null, null, null];
+  const nodeDot = (rc.enabled && rc.xray_running) ? 'dot' : 'dot off';
+  const failTxt = rc.failover_enable
+    ? `strategy ${esc(rc.failover_strategy || '—')} · backup ${esc(rc.backup_name || '—')} (${esc(rc.backup_id || '—')})`
+    : 'disabled';
+
+  body.innerHTML = `
+    <div class="vps-2col">
+      ${vpsMetric('Router → VPS v4', fmtMs(r.ping4_ms), 'ICMP direct')}
+      ${vpsMetric('Router → VPS v6', fmtMs(r.ping6_ms), 'ICMP direct')}
+      ${vpsMetric('Fancyss Foreign v4', probeVal(h4), probeSub(h4, ` · ${age}`), probeCls(h4))}
+      ${vpsMetric('Fancyss Foreign v6', probeVal(h6), probeSub(h6, ` · ${age}`), probeCls(h6))}
+    </div>
+    <div class="diag-list">
+      <div class="diag-row"><span class="diag-k">Current node</span><span class="diag-v"><span class="${nodeDot}"></span>${esc(rc.node_name || '—')} (${esc(rc.node_id || '—')})<br><span class="subtle">${esc(maskIpText(rc.node_server || ''))}</span></span></div>
+      <div class="diag-row"><span class="diag-k">Failover</span><span class="diag-v"><span class="dot${rc.failover_enable ? '' : ' off'}"></span>${failTxt}</span></div>
+      <div class="diag-row"><span class="diag-k">Health probe</span><span class="diag-v">${h4 ? (h4.ok ? 'v4 ' + fmtMs(h4.ms) : '<span class="chip-bad">v4 FAIL</span>') : 'v4 —'} · ${h6 ? (h6.ok ? 'v6 ' + fmtMs(h6.ms) : '<span class="chip-bad">v6 FAIL</span>') : 'v6 —'} · China ${hc ? fmtMs(hc.ms) : '—'} <span class="subtle">(${age})</span></span></div>
+      <div class="diag-row"><span class="diag-k">Router</span><span class="diag-v">up ${fmtUptime(r.uptime_s)} · load ${load[0] != null ? load[0].toFixed(2) : '—'} · RAM ${memPct != null ? memPct.toFixed(0) + '%' : '—'}</span></div>
+    </div>
+  `;
+}
+
+function renderBilling(d) {
+  const c = d.cost || {};
+  const v = d.vps || {};
+  const net = v.net || {};
+  const bw = d.bandwidth || {};
+  const body = document.getElementById('billing-body');
+  const accrued = c.accrued_usd;
+  const capPct = (accrued != null && c.monthly_usd) ? Math.min(100, accrued / c.monthly_usd * 100) : null;
+  const created = c.created_ts ? fmtTime(c.created_ts) : '—';
+  const allowanceTxt = [bw.plan_gb ? `${bw.plan_gb} GB plan` : null, bw.pool_gb ? `${bw.pool_gb} GB account pool` : null].filter(Boolean).join(' + ') + ' outbound / month';
+  const rateSub = c.hourly_usd != null ? '$' + Number(c.hourly_usd).toFixed(5) + '/h · cap ' + (c.month_hours_cap || 672) + ' h' : '—';
+  body.innerHTML = `
+    <div class="vps-2col">
+      ${vpsMetric('Cycle Estimate', fmtUsd(accrued), c.elapsed_hours != null ? Number(c.elapsed_hours).toFixed(1) + ' h elapsed' : '—')}
+      ${vpsMetric('Plan Rate', c.monthly_usd ? '$' + Number(c.monthly_usd).toFixed(2) + '/mo' : '—', rateSub)}
+    </div>
+    <div class="bar-block">
+      <div class="bar-header"><span>Monthly cap usage (est.)</span><span class="mono">${fmtUsd(accrued)} / ${c.monthly_usd ? '$' + Number(c.monthly_usd).toFixed(2) : '—'}</span></div>
+      <div class="bar-track"><div class="bar-fill blue-fill" style="width:${capPct != null ? capPct.toFixed(1) : 0}%"></div></div>
+      <div class="bar-foot"><span>created ${esc(created)}</span><span>estimated from plan rate</span></div>
+    </div>
+    <div class="vps-subhead">Bandwidth</div>
+    <div class="notice">
+      Interface counters since boot: <b>TX ${fmtBytes(net.tx_bytes)}</b> outbound · RX ${fmtBytes(net.rx_bytes)} inbound.<br>
+      Vultr allowance: <b>${esc(allowanceTxt)}</b>${bw.overage_usd_per_gb != null ? ' · overage $' + esc(String(bw.overage_usd_per_gb)) + '/GB' : ''}. Inbound is free.
+      <div class="subtle" style="margin-top:4px;">${d.billing && d.billing.api_configured ? 'Official metered usage connected.' : 'Official metered usage, pending charges and balance: Vultr API not configured yet.'}</div>
+    </div>
+    <div class="subtle" style="margin-top:6px;">Charges are estimated from VPS creation time and the hourly plan rate. Final billing data will come from the Vultr API later.</div>
+  `;
+}
+
+function niceCeil(v) {
+  if (!(v > 0)) return 1;
+  const exp = Math.pow(10, Math.floor(Math.log10(v)));
+  const f = v / exp;
+  const nf = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+  return nf * exp;
+}
+
+function drawMultiChart(svgId, seriesList, opts) {
+  opts = opts || {};
+  const svg = document.getElementById(svgId);
+  if (!svg) return;
+  const W = 320, H = 105, padL = 36, padR = 6, padT = 8, padB = 18;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const valid = [];
+  seriesList.forEach(s => (s.points || []).forEach(p => {
+    if (p && p.v != null && isFinite(p.v)) valid.push(p);
+  }));
+  if (valid.length < 2) {
+    svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="var(--text-3)" font-size="10.5" font-family="var(--mono)">${esc(opts.empty || 'Collecting samples...')}</text>`;
+    return;
+  }
+  const tsList = valid.map(p => p.ts);
+  const vals = valid.map(p => p.v);
+  const minT = Math.min(...tsList), maxT = Math.max(...tsList);
+  const spanT = Math.max(1, maxT - minT);
+  const minY = opts.minY != null ? opts.minY : 0;
+  let maxY = opts.maxY != null ? opts.maxY : niceCeil(Math.max(...vals) * 1.12);
+  if (opts.minMax != null) maxY = Math.max(maxY, opts.minMax);
+  if (maxY <= minY) maxY = minY + 1;
+  const mapX = ts => padL + ((ts - minT) / spanT) * plotW;
+  const mapY = val => padT + plotH - (Math.max(minY, Math.min(maxY, val)) - minY) / (maxY - minY) * plotH;
+  const fmtY = opts.fmtY || (v => String(Math.round(v)));
+
+  const gridVals = [minY, (minY + maxY) / 2, maxY];
+  const gridHtml = gridVals.map(v => {
+    const y = mapY(v).toFixed(1);
+    return `
+      <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--line)" stroke-width="1" stroke-dasharray="2,3" />
+      <text x="${padL - 4}" y="${Number(y) + 3}" text-anchor="end" fill="var(--text-3)" font-size="9" font-family="var(--mono)">${esc(fmtY(v))}</text>
+    `;
+  }).join('');
+
+  const paths = seriesList.map(s => {
+    let d = '', pen = false;
+    (s.points || []).forEach(p => {
+      if (p.v == null || !isFinite(p.v)) { pen = false; return; }
+      const x = mapX(p.ts).toFixed(1);
+      const y = mapY(p.v).toFixed(1);
+      d += (pen ? ' L ' : ' M ') + x + ' ' + y;
+      pen = true;
+    });
+    return d ? `<path d="${d}" fill="none" stroke="${s.color || '#0d8a55'}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />` : '';
+  }).join('');
+
+  const fmtShort = ts => {
+    const d = new Date(ts * 1000);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  };
+  svg.innerHTML = `
+    ${gridHtml}
+    ${paths}
+    <text x="${padL}" y="${H - 3}" fill="var(--text-3)" font-size="9" font-family="var(--mono)">${fmtShort(minT)}</text>
+    <text x="${W - padR}" y="${H - 3}" text-anchor="end" fill="var(--text-3)" font-size="9" font-family="var(--mono)">${fmtShort(maxT)}</text>
+  `;
+}
+
+async function loadVpsMetrics() {
+  const sel = document.getElementById('vps-chart-hours');
+  const hours = sel ? sel.value : '6';
+  try {
+    const res = await fetch('/api/vps/metrics?hours=' + encodeURIComponent(hours));
+    const data = await res.json();
+    const rows = data.rows || [];
+    const mk = getter => rows.map(r => ({ ts: r.ts, v: getter(r) }));
+    drawMultiChart('vps-chart-cpu', [
+      { points: mk(r => r.online ? r.cpu_pct : null), color: '#0d8a55' },
+    ], { minY: 0, maxY: 100, fmtY: v => v.toFixed(0) + '%' });
+
+    let memMax = 0;
+    rows.forEach(r => { if (r.mem_total_kb && r.mem_total_kb > memMax) memMax = r.mem_total_kb; });
+    const memMaxMib = memMax > 0 ? Math.ceil((memMax / 1024) / 128) * 128 : 1024;
+    drawMultiChart('vps-chart-mem', [
+      { points: mk(r => r.online && r.mem_used_kb != null ? r.mem_used_kb / 1024 : null), color: '#0d8a55' },
+    ], { minY: 0, maxY: memMaxMib, fmtY: v => v.toFixed(0) + 'M' });
+
+    const toMbps = bps => bps == null ? null : bps * 8 / 1e6;
+    drawMultiChart('vps-chart-net', [
+      { points: mk(r => toMbps(r.net_tx_bps)), color: '#0d8a55' },
+      { points: mk(r => toMbps(r.net_rx_bps)), color: '#1d4ed8' },
+    ], { minY: 0, fmtY: v => v >= 10 ? v.toFixed(0) : v.toFixed(1) });
+
+    drawMultiChart('vps-chart-ping', [
+      { points: mk(r => r.ping4_ms), color: '#0d8a55' },
+      { points: mk(r => r.ping6_ms), color: '#1d4ed8' },
+    ], { minY: 0, minMax: 100, fmtY: v => v.toFixed(0) });
+
+    drawMultiChart('vps-chart-health', [
+      { points: mk(r => r.health_foreign4_ok === 1 ? r.health_foreign4_ms : null), color: '#0d8a55' },
+      { points: mk(r => r.health_foreign6_ok === 1 ? r.health_foreign6_ms : null), color: '#1d4ed8' },
+    ], { minY: 0, minMax: 100, fmtY: v => v.toFixed(0) });
+
+    drawMultiChart('vps-chart-conns', [
+      { points: mk(r => r.xray_running ? r.xray_conns : null), color: '#0d8a55' },
+      { points: mk(r => r.xray_running ? r.xray_conns_v6 : null), color: '#1d4ed8' },
+    ], { minY: 0, minMax: 10, fmtY: v => v.toFixed(0) });
+  } catch (e) {}
+}
+
 // History
 function debounceSessions() {
   clearTimeout(searchTimer);
@@ -2207,9 +2841,14 @@ async function triggerPoll() {
   btn.disabled = true;
   try {
     await fetch('/api/poll', { method: 'POST' });
-    await loadOverview(true);
-    if (currentTab === 'overview') await loadMetrics();
-    if (currentTab === 'history') await loadSessions();
+    if (currentScope === 'vps') {
+      await loadVpsSummary();
+      await loadVpsMetrics();
+    } else {
+      await loadOverview(true);
+      if (currentTab === 'overview') await loadMetrics();
+      if (currentTab === 'history') await loadSessions();
+    }
   } finally {
     btn.textContent = 'Refresh';
     btn.disabled = false;
@@ -2221,11 +2860,16 @@ loadOverview(true);
 loadMetrics();
 loadMode();
 loadAbliteration();
+switchScope(currentScope, true);
 setInterval(() => {
   if (!document.hidden) updateFreshness();
 }, 1000);
 setInterval(() => {
-  if (!document.hidden && currentTab === 'overview') {
+  if (document.hidden) return;
+  if (currentScope === 'vps') {
+    loadVpsSummary();
+    loadVpsMetrics();
+  } else if (currentTab === 'overview') {
     loadOverview();
     loadMetrics();
   }
@@ -2235,7 +2879,10 @@ document.addEventListener('visibilitychange', () => {
     updateFreshness();
     loadMode();
     loadAbliteration();
-    if (currentTab === 'overview') {
+    if (currentScope === 'vps') {
+      loadVpsSummary();
+      loadVpsMetrics();
+    } else if (currentTab === 'overview') {
       loadOverview();
       loadMetrics();
     }
