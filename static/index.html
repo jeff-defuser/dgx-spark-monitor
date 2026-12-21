@@ -333,6 +333,24 @@
   .tb-badge.offline { background: #5c1919; color: #fecaca; border-color: #f87171; }
   .tb-badge.active-job { background: #3b1d6e; color: #ddd6fe; border-color: #a78bfa; }
   .tb-badge.llm-live { background: #143d66; color: #bae6fd; border-color: #38bdf8; }
+  .tb-badge.role-head { background: #5a3a10; color: #fde68a; border-color: #f59e0b; }
+  .tb-badge.role-worker { background: #3b1d6e; color: #ddd6fe; border-color: #a78bfa; }
+  .tb-badge.role-idle { background: #2b3036; color: #9ca3af; border-color: #6b7280; }
+  .tb-badges { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  /* Abliteration controls */
+  .ablit-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+  }
+  .ablit-state {
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    padding: 2px 7px; border: 1px solid var(--line);
+    background: var(--well-2); color: var(--text-2);
+  }
+  .ablit-state.on { color: var(--green); background: var(--green-bg); border-color: var(--green); }
+  .ablit-state.off { color: var(--red); background: var(--red-bg); border-color: var(--red); }
+  .ablit-state.mixed { color: var(--amber); background: var(--amber-bg); border-color: var(--amber); }
 
   /* Metrics Row */
   .metrics-row {
@@ -783,6 +801,29 @@
 
   <!-- OVERVIEW -->
   <section id="panel-overview" class="panel active">
+    <!-- Cluster Mode Switch -->
+    <div class="next-window">
+      <div class="next-titlebar">
+        <div class="tb-left">
+          <span class="tb-box"></span>
+          <span class="tb-title">Cluster Mode</span>
+        </div>
+        <span class="tb-sub" id="mode-current-sub">…</span>
+      </div>
+      <div class="next-body">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="mode-btn-dsv41-tf" onclick="setMode('dsv41-tf')">Two Sparks · DeepSeek V4.1 Flash (TP=2)</button>
+          <button id="mode-btn-qwen4" onclick="setMode('qwen4')">One Spark · Qwen4-35B-A3B (ASUS solo)</button>
+        </div>
+        <div class="ablit-row">
+          <span>DeepSeek V4.1 Flash · Abliteration</span>
+          <span id="ablit-state" class="ablit-state">…</span>
+          <button id="ablit-btn" class="sm" onclick="toggleAbliteration()" disabled>…</button>
+        </div>
+        <div id="ablit-progress" class="subtle mono" style="display:none; margin-top:8px; white-space:pre-wrap; font-size:11px; max-height:150px; overflow:auto;"></div>
+        <div id="mode-progress" class="subtle mono" style="display:none; margin-top:8px; white-space:pre-wrap; font-size:11px; max-height:150px; overflow:auto;"></div>
+      </div>
+    </div>
     <div class="two-col" id="nodes-grid"></div>
     <div class="two-col" id="engines-grid"></div>
 
@@ -798,8 +839,8 @@
       <div class="next-body">
         <div class="charts-toolbar">
           <div class="legend">
-            <span><i class="swatch" style="background:#0d8a55;"></i>MSI Spark (sp1)</span>
             <span><i class="swatch" style="background:#1d4ed8;"></i>ASUS Spark (sp2)</span>
+            <span><i class="swatch" style="background:#0d8a55;"></i>MSI Spark (sp1)</span>
           </div>
           <select id="chart-hours" onchange="loadMetrics()">
             <option value="1">Last 1 hour</option>
@@ -1029,6 +1070,12 @@ let privacyMode = localStorage.getItem('spark_privacy') === '1';
 let selectedVideoSource = 'auto';
 let brandSubtitle = 'NVIDIA DGX Spark Cluster Monitor';
 let overviewEtag = '';
+let clusterModeCache = { current: 'idle', roles: {}, switching: {} };
+let clusterRolesCache = {};
+let modeSwitching = false;
+let ablitSwitching = false;
+let ablitCache = { switching: {} };
+let ablitPolling = false;
 
 function selectVideoSource(src) {
   selectedVideoSource = src;
@@ -1198,7 +1245,13 @@ function updateFreshness() {
 
 function renderNodes(nodes) {
   const grid = document.getElementById('nodes-grid');
-  grid.innerHTML = nodes.map(n => {
+  const headId = (clusterModeCache && clusterModeCache.head_node) || 'sp2';
+  const orderedNodes = [...nodes].sort((a, b) => {
+    if (a.id === headId && b.id !== headId) return -1;
+    if (b.id === headId && a.id !== headId) return 1;
+    return 0;
+  });
+  grid.innerHTML = orderedNodes.map(n => {
     const memTotal = n.memory.total_mib || 1;
     const memUsed = n.memory.used_mib || 0;
     const gpuMem = n.gpu.mem_mib || 0;
@@ -1206,6 +1259,10 @@ function renderNodes(nodes) {
     const gpuPct = Math.min(100, (gpuMem / memTotal) * 100);
     const diskStr = n.disk && n.disk.used_pct != null ? `${n.disk.used_gb}/${n.disk.total_gb}G (${n.disk.used_pct}%)` : '—';
 
+    const clusterRole = clusterRolesCache ? clusterRolesCache[n.id] : null;
+    const roleBadgeHtml = clusterRole
+      ? `<span class="tb-badge role-${esc(clusterRole.role)}">${esc(clusterRole.badge)}</span>`
+      : '';
     const workloadsHtml = (n.workloads && n.workloads.length)
       ? n.workloads.map(w => `
           <div class="well workload-item">
@@ -1231,7 +1288,10 @@ function renderNodes(nodes) {
             <span class="tb-title">${esc(n.name)}</span>
             <span class="tb-sub">${esc(maskHost(n))}</span>
           </div>
-          <span class="tb-badge ${n.online ? 'online' : 'offline'}">${n.online ? 'ONLINE' : 'OFFLINE'}</span>
+          <div class="tb-badges">
+            ${roleBadgeHtml}
+            <span class="tb-badge ${n.online ? 'online' : 'offline'}">${n.online ? 'ONLINE' : 'OFFLINE'}</span>
+          </div>
         </div>
         <div class="next-body">
           <div class="metrics-row">
@@ -1307,7 +1367,7 @@ function renderMiniSpark(rows, getter, color) {
 function renderEngines(nodes) {
   const grid = document.getElementById('engines-grid');
 
-  // Video & Media Workflow (Left — under MSI Spark)
+  // Video & Media Workflow (Right — under MSI Spark)
   const vidNode = nodes.find(n => n.video_workflow);
   const vw = vidNode ? vidNode.video_workflow : null;
 
@@ -1513,7 +1573,7 @@ function renderEngines(nodes) {
     `;
   }
 
-  // LLM Engine Telemetry (Right — under ASUS Spark)
+  // LLM Engine Telemetry (Left — under ASUS Spark)
   const llmNode = nodes.find(n => n.llm_metrics && (n.workloads || []).some(w => w.category === 'llm'))
     || nodes.find(n => n.llm_metrics);
   const llm = llmNode ? llmNode.llm_metrics : null;
@@ -1525,8 +1585,27 @@ function renderEngines(nodes) {
     const cacheLive = llm.cache_hit_live_pct != null ? llm.cache_hit_live_pct.toFixed(1) + '%' : '—';
     const cacheTot = llm.cache_hit_total_pct != null ? llm.cache_hit_total_pct.toFixed(1) + '%' : '—';
     const specTxt = llm.spec_tok_per_draft != null
-      ? `+${llm.spec_tok_per_draft} tok/draft (${llm.spec_accept_pct}%)`
+      ? `+${llm.spec_tok_per_draft} tok/round (${llm.spec_accept_pct}%)`
       : 'off';
+    const healthBits = [
+      llm.preemptions ? `preempt ${llm.preemptions}` : '',
+      llm.requeued ? `requeue ${llm.requeued}` : '',
+      llm.restore_fallbacks ? `restore-fb ${llm.restore_fallbacks}` : '',
+      llm.lost_cache_tokens ? `lost ${fmtCompact(llm.lost_cache_tokens)} tok` : '',
+      llm.background_yields ? `yield ${llm.background_yields}` : '',
+      llm.refusals ? `refused ${llm.refusals}` : '',
+      llm.failures ? `failed ${llm.failures}` : '',
+      llm.disconnections ? `disc ${llm.disconnections}` : '',
+    ].filter(Boolean);
+    const healthTxt = healthBits.length ? healthBits.join(' · ') : 'all clean';
+    const lanesTxt = llm.lanes ? ` · ${llm.lanes} lanes` : '';
+    const kvPoolTxt = llm.kv_cache_pool_tokens
+      ? ` · pool ${fmtCompact(llm.kv_cache_pool_tokens)} tok${llm.kv_cache_used_tokens != null ? ` (${fmtCompact(llm.kv_cache_used_tokens)} used)` : ''}`
+      : '';
+    const waitTokTxt = llm.waiting_prompt_tokens > 0 ? `<div class="metric-sub">queued ${fmtCompact(llm.waiting_prompt_tokens)} prompt tok</div>` : '';
+    const e2eTxt = llm.e2e_avg_ms != null ? `<span>e2e avg ${llm.e2e_avg_ms} ms</span>` : '';
+    const badgeTxt = llm.parked ? 'PARKED' : (llm.running > 0 ? 'ACTIVE (' + llm.running + ' RUN)' : 'READY');
+    const badgeCls = llm.parked ? 'tb-badge offline' : 'tb-badge llm-live';
 
     llmCard = `
       <div class="next-window">
@@ -1536,7 +1615,7 @@ function renderEngines(nodes) {
             <span class="tb-title">LLM Engine Telemetry</span>
             <span class="tb-sub">${esc(modelTitle)} · :${esc(privacyMode ? '••••' : llm.port)}</span>
           </div>
-          <span class="tb-badge llm-live">${llm.running > 0 ? 'ACTIVE (' + llm.running + ' RUN)' : 'READY'}</span>
+          <span class="${badgeCls}">${badgeTxt}</span>
         </div>
         <div class="next-body">
           <div class="metrics-row">
@@ -1553,7 +1632,8 @@ function renderEngines(nodes) {
             <div class="well metric-box">
               <div class="metric-label">Concurrency</div>
               <div class="metric-val">${llm.running}<span style="font-size:12px;color:var(--text-3)"> / ${llm.waiting}q</span></div>
-              <div class="metric-sub">running / queue</div>
+              <div class="metric-sub">running / queue${lanesTxt}</div>
+              ${waitTokTxt}
             </div>
             <div class="well metric-box">
               <div class="metric-label">Prefix Cache</div>
@@ -1564,7 +1644,7 @@ function renderEngines(nodes) {
 
           <div class="bar-block">
             <div class="bar-header">
-              <span>KV Cache Occupancy</span>
+              <span>KV Cache Occupancy${kvPoolTxt}</span>
               <span class="mono">${llm.kv_cache_pct.toFixed(1)}%</span>
             </div>
             <div class="bar-track">
@@ -1583,7 +1663,11 @@ function renderEngines(nodes) {
           </div>
 
           <div class="bar-foot">
-            <span>reqs ${fmtCompact(llm.total_requests)}</span>
+            <span>${esc(healthTxt)}</span>
+          </div>
+          <div class="bar-foot">
+            <span>reqs ${fmtCompact(llm.total_requests)} (finished)</span>
+            ${e2eTxt}
             <span>prompt ${fmtCompact(llm.total_prompt_tokens)} tok</span>
             <span>generated ${fmtCompact(llm.total_gen_tokens)} tok</span>
           </div>
@@ -1602,7 +1686,7 @@ function renderEngines(nodes) {
     `;
   }
 
-  grid.innerHTML = vidCard + llmCard;
+  grid.innerHTML = llmCard + vidCard;
 }
 
 // Charts (inline SVG)
@@ -1897,6 +1981,226 @@ document.querySelectorAll('.modal-backdrop').forEach(el => {
   el.addEventListener('click', e => { if (e.target === el) closeModals(); });
 });
 
+// --- Cluster mode switching ---
+const MODE_LABELS = {
+  'dsv41-tf': 'Two Sparks · DeepSeek V4.1 Flash (TensorFold TP=2)',
+  'qwen4': 'One Spark · Qwen4-35B-A3B (solo on ASUS :18301)',
+  'mixed': 'Mixed / inconsistent state',
+  'idle': 'Idle — no engine running',
+};
+let modePolling = false;
+
+function modeLabel(mode) { return MODE_LABELS[mode] || 'Unknown'; }
+
+function updateSwitchControls() {
+  const locked = modeSwitching || ablitSwitching;
+  ['dsv41-tf', 'qwen4'].forEach(m => {
+    const b = document.getElementById('mode-btn-' + m);
+    if (b) b.disabled = locked;
+  });
+  const ab = document.getElementById('ablit-btn');
+  if (ab) ab.disabled = locked || !ablitCache.supported;
+}
+
+function renderMode(d) {
+  clusterModeCache = d || clusterModeCache;
+  clusterRolesCache = (d && d.roles) || {};
+  const sub = document.getElementById('mode-current-sub');
+  if (sub) sub.textContent = 'Current: ' + modeLabel(d.current);
+  const sw = d.switching || {};
+  const switching = !!sw.running;
+  modeSwitching = switching;
+  ['dsv41-tf', 'qwen4'].forEach(m => {
+    const b = document.getElementById('mode-btn-' + m);
+    if (!b) return;
+    b.classList.toggle('primary', d.current === m);
+  });
+  updateSwitchControls();
+  if (nodesCache.length) renderNodes(nodesCache);
+  const prog = document.getElementById('mode-progress');
+  if (prog) {
+    const steps = (sw.steps || []).map(s => fmtTime(s.ts) + '  ' + s.text).join('\n');
+    if (switching || sw.error) {
+      prog.style.display = 'block';
+      prog.textContent = (steps || (switching ? 'Switching…' : '')) + (sw.error ? '\nERROR: ' + sw.error : '');
+      prog.scrollTop = prog.scrollHeight;
+    } else {
+      prog.style.display = 'none';
+      prog.textContent = '';
+    }
+  }
+  return switching;
+}
+
+async function loadMode() {
+  try {
+    renderMode(await (await fetch('/api/mode')).json());
+  } catch (e) { /* ignore */ }
+}
+
+function pollModeWhileSwitching() {
+  if (modePolling) return;
+  modePolling = true;
+  (async () => {
+    for (;;) {
+      await new Promise(r => setTimeout(r, 3000));
+      let still = false;
+      try {
+        still = renderMode(await (await fetch('/api/mode')).json());
+      } catch (e) { still = true; }
+      if (!still) break;
+    }
+    modePolling = false;
+    loadMode();
+    loadAbliteration();
+  })();
+}
+
+async function setMode(mode) {
+  const names = {
+    'dsv41-tf': 'TWO SPARKS mode — DeepSeek V4.1 Flash, TensorFold TP=2 (ASUS rank0 :18402 + MSI rank1/vision)',
+    'qwen4': 'ONE SPARK mode — Qwen4-35B-A3B solo on ASUS :18301, MSI drained',
+  };
+  if (!confirm('Switch to ' + names[mode] + '?\n\nRunning engines on the Sparks will be stopped first. The new engine takes several minutes to load. Continue?')) return;
+  modeSwitching = true;
+  updateSwitchControls();
+  try {
+    const r = await fetch('/api/mode/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      alert('Switch rejected: ' + (d.error || r.status));
+      modeSwitching = false;
+      updateSwitchControls();
+      return;
+    }
+    if (d.switching) renderMode({ ...clusterModeCache, switching: d.switching });
+  } catch (e) {
+    alert('Switch failed: ' + e);
+    modeSwitching = false;
+    updateSwitchControls();
+    return;
+  }
+  pollModeWhileSwitching();
+}
+
+// --- DeepSeek V4.1 Flash abliteration toggle ---
+function renderAblit(d) {
+  ablitCache = d || ablitCache;
+  const sw = d.switching || {};
+  ablitSwitching = !!sw.running;
+  const st = document.getElementById('ablit-state');
+  const btn = document.getElementById('ablit-btn');
+  const configuredOn = !!d.enabled;
+  const mixed = !!(d.supported && d.mixed);
+  let label = 'UNAVAILABLE';
+  let cls = 'mixed';
+  if (!d.supported) {
+    label = 'UNAVAILABLE'; cls = 'mixed';
+  } else if (ablitSwitching) {
+    label = sw.enabled ? 'SWITCHING ON…' : 'SWITCHING OFF…'; cls = 'mixed';
+  } else if (d.pending_restart) {
+    label = 'RESTART PENDING'; cls = 'mixed';
+  } else if (mixed) {
+    label = 'MIXED'; cls = 'mixed';
+  } else if (configuredOn) {
+    label = 'ON'; cls = 'on';
+  } else {
+    label = 'OFF'; cls = 'off';
+  }
+  if (st) {
+    st.textContent = label;
+    st.className = 'ablit-state ' + cls;
+  }
+  if (btn) {
+    btn.textContent = configuredOn ? 'Turn OFF' : 'Turn ON';
+    btn.classList.remove('primary');
+  }
+  updateSwitchControls();
+  const prog = document.getElementById('ablit-progress');
+  if (prog) {
+    const steps = (sw.steps || []).map(s => fmtTime(s.ts) + '  ' + s.text).join('\n');
+    if (ablitSwitching || sw.error) {
+      prog.style.display = 'block';
+      prog.textContent = (steps || (ablitSwitching ? 'Switching…' : '')) + (sw.error ? '\nERROR: ' + sw.error : '');
+      prog.scrollTop = prog.scrollHeight;
+    } else {
+      prog.style.display = 'none';
+      prog.textContent = '';
+    }
+  }
+}
+
+async function loadAbliteration() {
+  try {
+    renderAblit(await (await fetch('/api/abliteration')).json());
+  } catch (e) { /* ignore */ }
+}
+
+function pollAblitWhileSwitching() {
+  if (ablitPolling) return;
+  ablitPolling = true;
+  (async () => {
+    for (;;) {
+      await new Promise(r => setTimeout(r, 3000));
+      let still = false;
+      try {
+        const d = await (await fetch('/api/abliteration')).json();
+        renderAblit(d);
+        still = !!(d.switching && d.switching.running);
+      } catch (e) { still = true; }
+      if (!still) break;
+    }
+    ablitPolling = false;
+    await loadAbliteration();
+    await loadMode();
+    await loadOverview(true);
+    if (currentTab === 'overview') await loadMetrics();
+  })();
+}
+
+async function toggleAbliteration() {
+  const d = ablitCache || {};
+  if (!d.supported) { alert('Abliteration control is unavailable (unit files not found).'); return; }
+  const target = !d.enabled;
+  const activeMode = (clusterModeCache && clusterModeCache.current) || d.mode;
+  let msg = target ? 'Turn abliteration ON for DeepSeek V4.1 Flash 1214?' : 'Turn abliteration OFF for DeepSeek V4.1 Flash 1214?';
+  if (activeMode === 'dsv41-tf') {
+    msg += '\n\nThis restarts the TensorFold TP=2 engine on both Sparks (ASUS head rank 0 + MSI worker rank 1). The model needs about 2–3 minutes to reload, and requests will fail during the reload.';
+  } else {
+    msg += '\n\nDeepSeek is not currently running. This updates the systemd unit setting on both Sparks for the next start.';
+  }
+  msg += '\n\nContinue?';
+  if (!confirm(msg)) return;
+  ablitSwitching = true;
+  updateSwitchControls();
+  try {
+    const r = await fetch('/api/abliteration/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: target }),
+    });
+    const res = await r.json();
+    if (!r.ok) {
+      alert('Abliteration switch rejected: ' + (res.error || r.status));
+      ablitSwitching = false;
+      updateSwitchControls();
+      await loadAbliteration();
+      return;
+    }
+    renderAblit({ ...d, switching: res.switching });
+  } catch (e) {
+    alert('Abliteration switch failed: ' + e);
+    ablitSwitching = false;
+    updateSwitchControls();
+    return;
+  }
+  pollAblitWhileSwitching();
+}
+
 async function triggerPoll() {
   const btn = document.getElementById('btn-refresh');
   btn.textContent = 'Syncing...';
@@ -1915,6 +2219,8 @@ async function triggerPoll() {
 applyPrivacyUI();
 loadOverview(true);
 loadMetrics();
+loadMode();
+loadAbliteration();
 setInterval(() => {
   if (!document.hidden) updateFreshness();
 }, 1000);
@@ -1927,6 +2233,8 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     updateFreshness();
+    loadMode();
+    loadAbliteration();
     if (currentTab === 'overview') {
       loadOverview();
       loadMetrics();

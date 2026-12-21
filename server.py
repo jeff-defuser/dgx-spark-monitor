@@ -84,7 +84,7 @@ NODES: List[Dict[str, Any]] = CFG.get("nodes") or [
 ]
 
 VLLM_METRIC_REGEX = (
-    "^vllm:("
+    "^(vllm|tensorfold):("
     "num_requests_running|"
     "num_requests_waiting|"
     "kv_cache_usage_perc|"
@@ -92,6 +92,8 @@ VLLM_METRIC_REGEX = (
     "prefix_cache_hits_total|"
     "prompt_tokens_total|"
     "generation_tokens_total|"
+    "generation_tokens_running|"
+    "filling_prompt_tokens_left|"
     "spec_decode_num_drafts_total|"
     "spec_decode_num_draft_tokens_total|"
     "spec_decode_num_accepted_tokens_total|"
@@ -101,8 +103,31 @@ VLLM_METRIC_REGEX = (
     "inter_token_latency_seconds_count|"
     "request_prefill_kv_computed_tokens_sum|"
     "request_prefill_kv_computed_tokens_count|"
-    "e2e_request_latency_seconds_count"
-    ")\\{"
+    "e2e_request_latency_seconds_count|"
+    "decode_rounds_total|"
+    "scheduler_tokens_total|"
+    "request_decode_seconds_sum|"
+    "request_latency_seconds_sum|"
+    "request_latency_seconds_count|"
+    "device_memory_bytes|"
+    "device_memory_peak_bytes|"
+    "pinned_memory_bytes|"
+    "lanes|"
+    "engine_parked|"
+    "preemptions_total|"
+    "requests_requeued_total|"
+    "background_yields_total|"
+    "restore_fallbacks_total|"
+    "prompt_cache_lost_tokens_total|"
+    "request_refusals_total|"
+    "request_failures_total|"
+    "client_disconnections_total|"
+    "waiting_prompt_tokens|"
+    "request_time_per_output_token_seconds_sum|"
+    "request_time_per_output_token_seconds_count|"
+    "prompt_tokens_cached_total|"
+    "server_info"
+    ")(\\s|$|\\{)"
 )
 
 COMFY_PROBE_PY = r'''
@@ -371,15 +396,17 @@ REMOTE_PROBE_CMD = (
     "echo '===DISK==='; df -BG / | tail -n 1; "
     "echo '===THERMAL==='; for z in /sys/class/thermal/thermal_zone*/temp; do [ -r \"$z\" ] && cat \"$z\"; done 2>/dev/null || true; "
     "echo '===DOCKER==='; docker ps --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.RunningFor}}' 2>/dev/null || true; "
+    "echo '===LLM_KV==='; docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $(docker ps -q 2>/dev/null) 2>/dev/null | grep -E '^TF_DSV41_(CONTEXT|POOL_TOKENS)=' | sort -u; "
     "echo '===PROCS==='; ps -eo pid,pcpu,pmem,rss,etime,args --sort=-rss | head -n 45; "
     "echo '===VLLM_METRICS==='; "
-    "vports=$(ps -eo args 2>/dev/null | awk '/[v]llm serve|[v]llm\\.entrypoints/ {for(i=1;i<=NF;i++){if($i==\"--port\" && (i+1)<=NF && $(i+1) ~ /^[0-9]+$/) print $(i+1); else if($i ~ /^--port=[0-9]+$/) {sub(/^--port=/,\"\",$i); print $i}}}'); "
+    "mkey=''; for kf in \"$HOME/.local/state/dsv41-tf-surgical/api-key\" \"$HOME/.local/state/dsv41-surgical-v3/api-key\" \"$HOME/.config/dsv41-tf/api-key\"; do if [ -r \"$kf\" ]; then mkey=$(tr -d '\\r\\n' < \"$kf\" 2>/dev/null); break; fi; done; "
+    "vports=$(ps -eo args 2>/dev/null | awk '/[v]llm serve|[v]llm\\.entrypoints|[t]ensorfold[^ ]* serve/ {for(i=1;i<=NF;i++){if($i==\"--port\" && (i+1)<=NF && $(i+1) ~ /^[0-9]+$/) print $(i+1); else if($i ~ /^--port=[0-9]+$/) {sub(/^--port=/,\"\",$i); print $i}}}'); "
     "seen=''; "
-    "for p in $vports 18401 18301 8000 8001 30000; do "
+    "for p in $vports 18402 18401 18400 18301 8000 8001 30000; do "
     "  case \" $seen \" in *\" $p \"*) continue ;; esac; "
     "  seen=\"$seen $p\"; "
-    "  out=$(curl -sS -m 2 http://127.0.0.1:$p/metrics 2>/dev/null); "
-    "  if printf '%s\\n' \"$out\" | grep -q '^vllm:'; then echo \"PORT:$p\"; printf '%s\\n' \"$out\" | grep -E '" + VLLM_METRIC_REGEX + "'; break; fi; "
+    "  if [ -n \"$mkey\" ]; then out=$(curl -sS -m 2 -H \"Authorization: Bearer $mkey\" http://127.0.0.1:$p/metrics 2>/dev/null); else out=$(curl -sS -m 2 http://127.0.0.1:$p/metrics 2>/dev/null); fi; "
+    "  if printf '%s\\n' \"$out\" | grep -Eq '^(vllm|tensorfold):'; then echo \"PORT:$p\"; printf '%s\\n' \"$out\" | grep -E '" + VLLM_METRIC_REGEX + "'; if [ -n \"$mkey\" ]; then out2=$(curl -sS -m 2 -H \"Authorization: Bearer $mkey\" http://127.0.0.1:$p/ 2>/dev/null); else out2=$(curl -sS -m 2 http://127.0.0.1:$p/ 2>/dev/null); fi; echo \"LIVE:$out2\"; break; fi; "
     "done; "
     "echo '===STUDIO_JOBS==='; "
     "curl -sS -m 2 http://127.0.0.1:7870/api/jobs 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print(json.dumps(d[:6]))' 2>/dev/null || true; "
@@ -403,6 +430,43 @@ POLL_IN_PROGRESS = False
 OVERVIEW_CACHE: Dict[str, Any] = {"raw": b"", "gz": b"", "etag": ""}
 METRICS_CACHE: Dict[float, Dict[str, Any]] = {}
 STATIC_CACHE: Dict[str, Any] = {"sig": None, "raw": b"", "gz": b"", "etag": ""}
+
+# --- Cluster mode switching (systemd user services on the Sparks) ---
+CLUSTER_MODE_HEAD_NODE = "sp2"    # ASUS Spark: rank 0 / API host (dsv41 :18402, qwen4 :18301)
+CLUSTER_MODE_WORKER_NODE = "sp1"  # MSI Spark: rank 1 + vision sidecar
+CLUSTER_MODES: Dict[str, Dict[str, Any]] = {
+    "dsv41-tf": {
+        "label": "Two Sparks · DeepSeek V4.1 Flash (TensorFold TP=2)",
+        "head": "dsv41-tf-rank0.service",
+        "worker": "dsv41-tf-rank1.service",
+    },
+    "qwen4": {
+        "label": "One Spark · Qwen4-35B-A3B (solo on ASUS :18301)",
+        "head": "qwen4-35b-fp8.service",
+        "worker": "",
+    },
+}
+CLUSTER_MODE_STOP_UNITS: Dict[str, List[str]] = {
+    "sp1": ["dsv41-tf-rank1.service", "dsv41-surgical-v3-rank1.service"],
+    "sp2": ["dsv41-tf-rank0.service", "dsv41-surgical-v3-rank0.service", "qwen4-35b-fp8.service"],
+}
+CLUSTER_MODE_ACTIVE_UNITS: Dict[str, List[str]] = {
+    "sp1": ["dsv41-tf-rank1.service", "dsv41-surgical-v3-rank1.service"],
+    "sp2": ["dsv41-tf-rank0.service", "dsv41-surgical-v3-rank0.service", "qwen4-35b-fp8.service"],
+}
+MODE_SWITCH: Dict[str, Any] = {
+    "running": False, "done": True, "mode": None, "started_ts": 0.0,
+    "steps": [], "error": None, "result": None,
+}
+ABLIT_UNITS: Dict[str, str] = {
+    "sp1": "dsv41-tf-rank1.service",
+    "sp2": "dsv41-tf-rank0.service",
+}
+ABLIT_SWITCH: Dict[str, Any] = {
+    "running": False, "done": True, "enabled": None, "started_ts": 0.0,
+    "steps": [], "error": None, "result": None,
+}
+MODE_LOCK = threading.Lock()
 
 
 def get_db() -> sqlite3.Connection:
@@ -514,12 +578,19 @@ def extract_flag_value(cmd: str, flag: str) -> Optional[str]:
     return m.group(1).strip("'\"") if m else None
 
 
-def parse_vllm_metrics(node_id: str, lines: List[str], now_ts: float) -> Optional[Dict[str, Any]]:
+def parse_vllm_metrics(
+    node_id: str,
+    lines: List[str],
+    now_ts: float,
+    kv_cfg: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
     if not lines:
         return None
     port = ""
     raw_vals: Dict[str, float] = {}
+    kv_stream_vals: List[float] = []
     model_name = ""
+    live_status: Optional[Dict[str, Any]] = None
     for line in lines:
         line = line.strip()
         if not line:
@@ -527,21 +598,58 @@ def parse_vllm_metrics(node_id: str, lines: List[str], now_ts: float) -> Optiona
         if line.startswith("PORT:"):
             port = line.split(":", 1)[1].strip()
             continue
-        m = re.match(r"^vllm:([a-zA-Z0-9_]+)\{([^}]*)\}\s+([0-9eE.+\-]+)$", line)
+        if line.startswith("LIVE:"):
+            blob = line[5:].strip()
+            if blob.startswith("{"):
+                try:
+                    live_status = json.loads(blob)
+                except Exception:
+                    live_status = None
+            continue
+        m = re.match(r"^(?:vllm|tensorfold):([a-zA-Z0-9_]+)(?:\{([^}]*)\})?\s+([0-9eE.+\-]+)$", line)
         if not m:
             continue
-        metric, labels, val_s = m.group(1), m.group(2), m.group(3)
+        metric, labels, val_s = m.group(1), m.group(2) or "", m.group(3)
         val = safe_float(val_s)
         if val is None:
             continue
-        raw_vals[metric] = raw_vals.get(metric, 0.0) + val
         if not model_name:
-            mm = re.search(r'model_name="([^"]+)"', labels)
+            mm = re.search(r'(?:model_name|model)="([^"]+)"', labels)
             if mm:
                 model_name = mm.group(1)
+        # TensorFold exposes one kv_cache_usage_perc series per live stream. Each
+        # series is stream tokens / stream context window, so summing the series
+        # is wrong: it can exceed 100% even while the shared KV pool has room.
+        if metric == "kv_cache_usage_perc":
+            kv_stream_vals.append(val)
+            continue
+        # scheduler_tokens_total: keep per-mode buckets (prefill_compute / prefill_cache / decode)
+        if metric == "scheduler_tokens_total":
+            mm2 = re.search(r'mode="([^"]+)"', labels)
+            key = "sched_mode_" + (mm2.group(1) if mm2 else "all")
+            raw_vals[key] = raw_vals.get(key, 0.0) + val
+            continue
+        raw_vals[metric] = raw_vals.get(metric, 0.0) + val
 
-    if not raw_vals:
+    if not raw_vals and not kv_stream_vals:
         return None
+
+    kv_pool_tokens = int(kv_cfg.get("pool_tokens") or 0) if kv_cfg else 0
+    kv_context_tokens = int(kv_cfg.get("context") or 0) if kv_cfg else 0
+    kv_used_tokens: Optional[int] = None
+    kv_max_stream_pct: Optional[float] = None
+    if kv_stream_vals:
+        kv_max_stream_pct = round(max(kv_stream_vals) * 100.0, 1)
+        if kv_pool_tokens > 0 and kv_context_tokens > 0:
+            # Convert per-stream ratios to actual occupancy of the shared KV pool.
+            kv_used_tokens = int(round(sum(kv_stream_vals) * kv_context_tokens))
+            kv_cache_pct = round((kv_used_tokens / kv_pool_tokens) * 100.0, 1)
+        else:
+            # Without pool/context config, report the fullest stream rather than
+            # adding occupancy across independent context windows.
+            kv_cache_pct = round(max(kv_stream_vals) * 100.0, 1)
+    else:
+        kv_cache_pct = 0.0
 
     prev = PREV_LLM_RAW.get(node_id)
     dt = (now_ts - prev["ts"]) if prev and (now_ts > prev["ts"]) else 0.0
@@ -553,9 +661,32 @@ def parse_vllm_metrics(node_id: str, lines: List[str], now_ts: float) -> Optiona
         old = prev["vals"].get(key, 0.0)
         return max(0.0, cur - old) if cur >= old else 0.0
 
+    live_llm = (live_status or {}).get("live") or {}
+
     decode_tok_s = round(delta("generation_tokens_total") / dt, 1) if dt >= 1.0 else 0.0
+    # Live decode work: tokens produced this window = finished counter growth + change in live-held tokens
+    if dt >= 1.0 and prev and "generation_tokens_running" in raw_vals:
+        g_cur = raw_vals.get("generation_tokens_running", 0.0)
+        g_old = prev["vals"].get("generation_tokens_running", g_cur)
+        work = delta("generation_tokens_total") + (g_cur - g_old)
+        if work >= 0.0:
+            decode_tok_s = round(work / dt, 1)
+    live_decode = live_llm.get("decode_tokens_per_second")
+    if isinstance(live_decode, (int, float)):
+        decode_tok_s = round(float(live_decode), 1)  # engine's own live rate, as-work-happened
+
     prefill_tok_s = round(delta("prompt_tokens_total") / dt, 1) if dt >= 1.0 else 0.0
-    prefill_new_kv_tok_s = round(delta("request_prefill_kv_computed_tokens_sum") / dt, 1) if dt >= 1.0 else 0.0
+    live_prefill = live_llm.get("prefill_tokens_per_second")
+    if isinstance(live_prefill, (int, float)):
+        prefill_tok_s = round(float(live_prefill), 1)  # finished-request counters lag; engine reports live prefill
+
+    # New-KV prefill work as it happens: scheduler tokens counted at prefill time, not at request finish
+    d_new_kv = delta("sched_mode_prefill_compute")
+    if d_new_kv <= 0.0:
+        d_new_kv = delta("request_prefill_kv_computed_tokens_sum")
+    if d_new_kv <= 0.0 and dt >= 1.0:
+        d_new_kv = max(0.0, delta("prompt_tokens_total") - delta("prompt_tokens_cached_total"))
+    prefill_new_kv_tok_s = round(d_new_kv / dt, 1) if dt >= 1.0 else 0.0
 
     q_total = raw_vals.get("prefix_cache_queries_total", 0.0)
     h_total = raw_vals.get("prefix_cache_hits_total", 0.0)
@@ -574,29 +705,55 @@ def parse_vllm_metrics(node_id: str, lines: List[str], now_ts: float) -> Optiona
     else:
         ttft_ms = None
 
-    d_itl_s = delta("inter_token_latency_seconds_sum")
-    d_itl_c = delta("inter_token_latency_seconds_count")
-    if d_itl_c > 0:
-        itl_ms = round((d_itl_s / d_itl_c) * 1000.0, 1)
-    elif raw_vals.get("inter_token_latency_seconds_count", 0.0) > 0:
-        itl_ms = round((raw_vals.get("inter_token_latency_seconds_sum", 0.0) / raw_vals["inter_token_latency_seconds_count"]) * 1000.0, 1)
+    # ITL: engine's own recommendation — decode seconds summed over generated tokens
+    d_dec_s = delta("request_decode_seconds_sum")
+    d_gen = delta("generation_tokens_total")
+    if d_gen > 0:
+        itl_ms = round((d_dec_s / d_gen) * 1000.0, 1)
     else:
-        itl_ms = None
+        d_itl_s = delta("inter_token_latency_seconds_sum")
+        d_itl_c = delta("inter_token_latency_seconds_count")
+        if d_itl_c <= 0:
+            d_itl_s = delta("request_time_per_output_token_seconds_sum")
+            d_itl_c = delta("request_time_per_output_token_seconds_count")
+        if d_itl_c > 0:
+            itl_ms = round((d_itl_s / d_itl_c) * 1000.0, 1)
+        elif raw_vals.get("inter_token_latency_seconds_count", 0.0) > 0:
+            itl_ms = round((raw_vals.get("inter_token_latency_seconds_sum", 0.0) / raw_vals["inter_token_latency_seconds_count"]) * 1000.0, 1)
+        elif raw_vals.get("request_time_per_output_token_seconds_count", 0.0) > 0:
+            itl_ms = round((raw_vals.get("request_time_per_output_token_seconds_sum", 0.0) / raw_vals["request_time_per_output_token_seconds_count"]) * 1000.0, 1)
+        else:
+            itl_ms = None
 
-    drafts = raw_vals.get("spec_decode_num_drafts_total", 0.0)
+    drafts = raw_vals.get("spec_decode_num_drafts_total", 0.0) or raw_vals.get("decode_rounds_total", 0.0)
     draft_toks = raw_vals.get("spec_decode_num_draft_tokens_total", 0.0)
     acc_toks = raw_vals.get("spec_decode_num_accepted_tokens_total", 0.0)
     spec_accept_pct = round((acc_toks / draft_toks) * 100.0, 1) if draft_toks > 0 else None
     spec_tok_per_draft = round(acc_toks / drafts, 2) if drafts > 0 else None
 
+    # E2E latency per finished request (delta window, cumulative fallback)
+    d_e2e_s = delta("request_latency_seconds_sum")
+    d_e2e_c = delta("request_latency_seconds_count")
+    if d_e2e_c > 0:
+        e2e_avg_ms = round((d_e2e_s / d_e2e_c) * 1000.0, 1)
+    elif raw_vals.get("request_latency_seconds_count", 0.0) > 0:
+        e2e_avg_ms = round((raw_vals.get("request_latency_seconds_sum", 0.0) / raw_vals["request_latency_seconds_count"]) * 1000.0, 1)
+    else:
+        e2e_avg_ms = None
+
+    GIB = 1024.0 ** 3
     PREV_LLM_RAW[node_id] = {"ts": now_ts, "vals": raw_vals}
 
     out = {
         "port": port,
         "model_alias": model_name,
         "running": int(raw_vals.get("num_requests_running", 0)),
-        "waiting": int(raw_vals.get("num_requests_waiting", 0)),
-        "kv_cache_pct": round(raw_vals.get("kv_cache_usage_perc", 0.0) * 100.0, 1),
+        "waiting": int(live_llm.get("waiting", raw_vals.get("num_requests_waiting", 0))),
+        "kv_cache_pct": kv_cache_pct,
+        "kv_cache_used_tokens": kv_used_tokens,
+        "kv_cache_pool_tokens": kv_pool_tokens or None,
+        "kv_cache_context_tokens": kv_context_tokens or None,
+        "kv_cache_max_stream_pct": kv_max_stream_pct,
         "decode_tok_s": decode_tok_s,
         "prefill_tok_s": prefill_tok_s,
         "prefill_new_kv_tok_s": prefill_new_kv_tok_s,
@@ -609,6 +766,23 @@ def parse_vllm_metrics(node_id: str, lines: List[str], now_ts: float) -> Optiona
         "total_requests": int(raw_vals.get("e2e_request_latency_seconds_count", 0)),
         "total_prompt_tokens": int(raw_vals.get("prompt_tokens_total", 0)),
         "total_gen_tokens": int(raw_vals.get("generation_tokens_total", 0)),
+        # memory / capacity
+        "device_mem_gib": round(raw_vals.get("device_memory_bytes", 0.0) / GIB, 1),
+        "device_mem_peak_gib": round(raw_vals.get("device_memory_peak_bytes", 0.0) / GIB, 1),
+        "pinned_mem_gib": round(raw_vals.get("pinned_memory_bytes", 0.0) / GIB, 2),
+        "lanes": int(raw_vals.get("lanes", 0)),
+        "parked": int(raw_vals.get("engine_parked", 0)),
+        "waiting_prompt_tokens": int(raw_vals.get("waiting_prompt_tokens", 0)),
+        # engine health counters
+        "preemptions": int(raw_vals.get("preemptions_total", 0)),
+        "requeued": int(raw_vals.get("requests_requeued_total", 0)),
+        "background_yields": int(raw_vals.get("background_yields_total", 0)),
+        "restore_fallbacks": int(raw_vals.get("restore_fallbacks_total", 0)),
+        "lost_cache_tokens": int(raw_vals.get("prompt_cache_lost_tokens_total", 0)),
+        "refusals": int(raw_vals.get("request_refusals_total", 0)),
+        "failures": int(raw_vals.get("request_failures_total", 0)),
+        "disconnections": int(raw_vals.get("client_disconnections_total", 0)),
+        "e2e_avg_ms": e2e_avg_ms,
     }
 
     LLM_HISTORY[node_id].append(
@@ -1372,6 +1546,380 @@ def _run_ssh_probe(node: Dict[str, Any], target_ip: str, via: str) -> Tuple[int,
     return 255, "", "SSH probe failed"
 
 
+def _run_ssh_cmd(node: Dict[str, Any], cmd: str, timeout: float = 30.0) -> Tuple[int, str, str]:
+    """Run one command on a node via SSH (muxed), LAN first, Tailscale failover."""
+    targets = []
+    for ip in ((node.get("ip") or "").strip(), (node.get("ts_ip") or "").strip()):
+        if ip and ip not in targets:
+            targets.append(ip)
+    last = (255, "", "no target")
+    for idx, ip in enumerate(targets):
+        sock = _ssh_mux_path(f"{node['id']}-ctl", f"c{idx}")
+        base_cmd = [
+            "ssh",
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=6",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "LogLevel=ERROR",
+            "-o", "ControlMaster=auto",
+            "-o", f"ControlPath={sock}",
+            "-o", "ControlPersist=600",
+            "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=2",
+            "-i", SSH_KEY,
+            f"{node['user']}@{ip}",
+            cmd,
+        ]
+        try:
+            proc = subprocess.run(
+                base_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+                timeout=timeout,
+            )
+            if proc.returncode == 0:
+                return 0, proc.stdout, ""
+            last = (proc.returncode, proc.stdout, (proc.stderr or "").strip()[:200])
+        except Exception as exc:
+            try:
+                if os.path.exists(sock):
+                    os.unlink(sock)
+            except OSError:
+                pass
+            last = (255, "", str(exc)[:200])
+        # Connection-level failure -> try next path; command-level failure -> stop
+        if last[0] != 255:
+            break
+    return last
+
+
+def _switch_status() -> Dict[str, Any]:
+    with MODE_LOCK:
+        s = dict(MODE_SWITCH)
+    s["steps"] = list(MODE_SWITCH.get("steps") or [])[-30:]
+    return s
+
+
+def _log_step(text: str) -> None:
+    with MODE_LOCK:
+        MODE_SWITCH["steps"].append({"ts": int(time.time()), "text": text})
+
+
+def _cluster_role_map(current: str) -> Dict[str, Dict[str, str]]:
+    if current == "dsv41-tf":
+        return {
+            "sp2": {"role": "head", "badge": "HEAD · RANK 0", "detail": "API :18402"},
+            "sp1": {"role": "worker", "badge": "WORKER · RANK 1", "detail": "vision sidecar"},
+        }
+    if current == "qwen4":
+        return {
+            "sp2": {"role": "head", "badge": "HEAD · SOLO", "detail": "API :18301"},
+            "sp1": {"role": "idle", "badge": "IDLE", "detail": "not in use"},
+        }
+    if current == "mixed":
+        return {
+            "sp2": {"role": "head", "badge": "HEAD", "detail": "check unit states"},
+            "sp1": {"role": "worker", "badge": "WORKER", "detail": "check unit states"},
+        }
+    return {}
+
+
+def get_cluster_state() -> Dict[str, Any]:
+    nodes = {n["id"]: n for n in NODES}
+    states: Dict[str, Dict[str, str]] = {}
+    for nid in (CLUSTER_MODE_WORKER_NODE, CLUSTER_MODE_HEAD_NODE):
+        node = nodes.get(nid)
+        units = CLUSTER_MODE_ACTIVE_UNITS.get(nid) or []
+        st: Dict[str, str] = {u: "unreachable" for u in units}
+        if node and units:
+            cmd = "systemctl --user is-active " + " ".join(units) + " || true"
+            _rc, out, _err = _run_ssh_cmd(node, cmd, timeout=10.0)
+            lines = [l.strip() for l in (out or "").splitlines() if l.strip()]
+            for i, u in enumerate(units):
+                if i < len(lines):
+                    st[u] = lines[i]
+        states[nid] = st
+    head_st = states.get(CLUSTER_MODE_HEAD_NODE, {})
+    active_modes = [mid for mid, m in CLUSTER_MODES.items() if head_st.get(m["head"]) == "active"]
+    if len(active_modes) == 1:
+        current = active_modes[0]
+    elif len(active_modes) > 1:
+        current = "mixed"
+    else:
+        current = "idle"
+    return {
+        "current": current,
+        "states": states,
+        "switching": _switch_status(),
+        "roles": _cluster_role_map(current),
+        "head_node": CLUSTER_MODE_HEAD_NODE,
+        "worker_node": CLUSTER_MODE_WORKER_NODE,
+    }
+
+
+def _mode_switch_worker(mode: str) -> None:
+    nodes = {n["id"]: n for n in NODES}
+    spec = CLUSTER_MODES[mode]
+    try:
+        _log_step(f"target mode: {mode} ({spec['label']})")
+        for nid, units in CLUSTER_MODE_STOP_UNITS.items():
+            node = nodes.get(nid)
+            if not node:
+                raise RuntimeError(f"node {nid} missing from config")
+            _log_step(f"stopping on {nid}: " + ", ".join(u.replace(".service", "") for u in units))
+            cmd = "systemctl --user stop " + " ".join(units) + " || true"
+            rc, _out, err = _run_ssh_cmd(node, cmd, timeout=240.0)
+            _log_step(f"stop on {nid} {'done' if rc == 0 else f'returned rc={rc}: {err[:120]}'}")
+        if spec["worker"]:
+            node = nodes.get(CLUSTER_MODE_WORKER_NODE)
+            if not node:
+                raise RuntimeError(f"node {CLUSTER_MODE_WORKER_NODE} missing from config")
+            _log_step(f"starting worker on {CLUSTER_MODE_WORKER_NODE}: {spec['worker']}")
+            rc, _out, err = _run_ssh_cmd(node, f"systemctl --user start {spec['worker']}", timeout=300.0)
+            if rc != 0:
+                raise RuntimeError(f"worker start failed rc={rc}: {err[:200]}")
+            _log_step("worker unit started")
+        node = nodes.get(CLUSTER_MODE_HEAD_NODE)
+        if not node:
+            raise RuntimeError(f"node {CLUSTER_MODE_HEAD_NODE} missing from config")
+        _log_step(f"starting head on {CLUSTER_MODE_HEAD_NODE}: {spec['head']}")
+        rc, _out, err = _run_ssh_cmd(node, f"systemctl --user start {spec['head']}", timeout=300.0)
+        if rc != 0:
+            raise RuntimeError(f"head start failed rc={rc}: {err[:200]}")
+        _log_step("head unit started")
+        time.sleep(3)
+        st = get_cluster_state()
+        with MODE_LOCK:
+            MODE_SWITCH["done"] = True
+            MODE_SWITCH["result"] = st["current"]
+            MODE_SWITCH["error"] = None if st["current"] == mode else "verify mismatch; check node states"
+        _log_step(f"switch finished: current={st['current']}")
+    except Exception as exc:
+        with MODE_LOCK:
+            MODE_SWITCH["done"] = True
+            MODE_SWITCH["error"] = str(exc)[:300]
+        _log_step(f"error: {exc}")
+    finally:
+        with MODE_LOCK:
+            MODE_SWITCH["running"] = False
+
+
+# --- DeepSeek V4.1 Flash runtime abliteration toggle (TF_DSV41_ABLIT_SCALE) ---
+def _ablog_step(text: str) -> None:
+    with MODE_LOCK:
+        ABLIT_SWITCH["steps"].append({"ts": int(time.time()), "text": text})
+
+
+def _ablit_status() -> Dict[str, Any]:
+    with MODE_LOCK:
+        s = dict(ABLIT_SWITCH)
+    s["steps"] = list(ABLIT_SWITCH.get("steps") or [])[-40:]
+    return s
+
+
+def _parse_float(value: Any) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        return float(str(value).strip())
+    except Exception:
+        return None
+
+
+def _ablit_probe_cmd(unit: str) -> str:
+    return (
+        f'f="$HOME/.config/systemd/user/{unit}"; '
+        'printf "UNIT="; sed -n "s/.*TF_DSV41_ABLIT_SCALE=\\([^ ]*\\).*/\\1/p" "$f" 2>/dev/null | tail -n1; echo; '
+        'printf "RUN="; docker inspect -f "{{range .Config.Env}}{{println .}}{{end}}" dsv41-tf 2>/dev/null | sed -n "s/^TF_DSV41_ABLIT_SCALE=//p" | head -n1; echo; '
+        'printf "PATH="; sed -n "s/.*TF_DSV41_ABLIT_PATH=\\([^ ]*\\).*/\\1/p" "$f" 2>/dev/null | tail -n1; echo'
+    )
+
+
+def _ablit_probe_node(node: Dict[str, Any], unit: str) -> Dict[str, Any]:
+    rc, out, err = _run_ssh_cmd(node, _ablit_probe_cmd(unit), timeout=10.0)
+    parsed: Dict[str, str] = {}
+    for line in (out or "").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            parsed[k.strip()] = v.strip()
+    return {
+        "rc": rc,
+        "unit": _parse_float(parsed.get("UNIT")),
+        "run": _parse_float(parsed.get("RUN")),
+        "path": parsed.get("PATH") or "",
+        "err": err or "",
+    }
+
+
+def _ablit_update_cmd(unit: str, value: str) -> str:
+    return (
+        f'f="$HOME/.config/systemd/user/{unit}"; '
+        'set -e; '
+        'test -f "$f"; '
+        'n=$(grep -c "TF_DSV41_ABLIT_SCALE=" "$f" || true); '
+        'test "$n" = "1"; '
+        'grep -q "TF_DSV41_ABLIT_PATH=" "$f"; '
+        '[ -f "$f.bak-ablit" ] || cp -p "$f" "$f.bak-ablit"; '
+        f'sed -i "s/TF_DSV41_ABLIT_SCALE=[^ ]*/TF_DSV41_ABLIT_SCALE={value}/" "$f"; '
+        'systemctl --user daemon-reload; '
+        'printf "UNIT="; sed -n "s/.*TF_DSV41_ABLIT_SCALE=\\([^ ]*\\).*/\\1/p" "$f" | tail -n1; echo'
+    )
+
+
+def get_abliteration_state() -> Dict[str, Any]:
+    nodes = {n["id"]: n for n in NODES}
+    probes: Dict[str, Dict[str, Any]] = {}
+    for nid, unit in ABLIT_UNITS.items():
+        node = nodes.get(nid)
+        if node:
+            probes[nid] = _ablit_probe_node(node, unit)
+        else:
+            probes[nid] = {"rc": 255, "unit": None, "run": None, "path": "", "err": "missing node"}
+    unit_vals = {nid: p["unit"] for nid, p in probes.items()}
+    run_vals = {nid: p["run"] for nid, p in probes.items()}
+    unit_on = [v is not None and v > 0.0 for v in unit_vals.values()]
+    unit_off = [v is not None and v <= 0.0 for v in unit_vals.values()]
+    path_ok = all(bool(probes[nid]["path"]) for nid in unit_vals)
+    configured_on = all(unit_on) if unit_vals else False
+    configured_off = all(unit_off) if unit_vals else False
+    consistent = configured_on or configured_off
+    active_mode = None
+    try:
+        active_mode = get_cluster_state().get("current")
+    except Exception:
+        pass
+    pending_restart = False
+    if active_mode == "dsv41-tf":
+        for nid, uv in unit_vals.items():
+            rv = run_vals.get(nid)
+            if rv is None or uv is None or abs(rv - uv) > 1e-6:
+                pending_restart = True
+                break
+    return {
+        "enabled": configured_on,
+        "configured_off": configured_off,
+        "consistent": consistent,
+        "mixed": not consistent,
+        "unit_values": unit_vals,
+        "run_values": run_vals,
+        "path_ok": path_ok,
+        "pending_restart": pending_restart,
+        "mode": active_mode,
+        "supported": path_ok and any(v is not None for v in unit_vals.values()),
+        "switching": _ablit_status(),
+    }
+
+
+def _wait_dsv41_tf_ready(nodes: Dict[str, Dict[str, Any]], enabled: bool) -> None:
+    deadline = time.time() + 420.0
+    t0 = time.time()
+    last_log = -20
+    while time.time() < deadline:
+        rc1, out1, _err1 = _run_ssh_cmd(
+            nodes["sp1"], "systemctl --user is-active dsv41-tf-rank1.service || true", timeout=8.0
+        )
+        rc2, out2, _err2 = _run_ssh_cmd(
+            nodes["sp2"],
+            "systemctl --user is-active dsv41-tf-rank0.service || true; "
+            "curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:18402/health || true",
+            timeout=10.0,
+        )
+        worker_lines = [l.strip() for l in (out1 or "").splitlines() if l.strip()]
+        head_lines = [l.strip() for l in (out2 or "").splitlines() if l.strip()]
+        worker_state = worker_lines[0] if worker_lines else "unknown"
+        head_state = head_lines[0] if head_lines else "unknown"
+        health = head_lines[1] if len(head_lines) > 1 else "000"
+        if worker_state == "failed" or head_state == "failed":
+            raise RuntimeError("TensorFold service failed during restart; check journalctl --user")
+        if worker_state == "active" and head_state == "active" and health == "200":
+            _ablog_step(f"DeepSeek ready · abliteration {'ON' if enabled else 'OFF'}")
+            return
+        elapsed = int(time.time() - t0)
+        if elapsed - last_log >= 20:
+            last_log = elapsed
+            _ablog_step(
+                f"waiting for model reload... {elapsed}s "
+                f"(worker={worker_state}, head={head_state}, health={health})"
+            )
+        time.sleep(4)
+    raise RuntimeError("timed out waiting for DeepSeek health after 420s")
+
+
+def _abliteration_worker(enabled: bool) -> None:
+    nodes = {n["id"]: n for n in NODES}
+    value = "1.0" if enabled else "0"
+    ok = False
+    try:
+        _ablog_step(f"target: abliteration {'ON' if enabled else 'OFF'} (TF_DSV41_ABLIT_SCALE={value})")
+        st = get_cluster_state()
+        active_mode = st.get("current")
+        for nid, unit in ABLIT_UNITS.items():
+            node = nodes.get(nid)
+            if not node:
+                raise RuntimeError(f"node {nid} missing from config")
+            _ablog_step(f"updating {unit} on {nid} -> TF_DSV41_ABLIT_SCALE={value}")
+            rc, out, err = _run_ssh_cmd(node, _ablit_update_cmd(unit, value), timeout=30.0)
+            parsed = None
+            for line in (out or "").splitlines():
+                if line.startswith("UNIT="):
+                    parsed = _parse_float(line.split("=", 1)[1])
+            if rc != 0 or parsed is None or abs(parsed - float(value)) > 1e-6:
+                raise RuntimeError(
+                    f"updating {unit} on {nid} failed rc={rc}: {(err or out or '')[:200]}"
+                )
+            _ablog_step(f"updated {unit} on {nid}")
+        if active_mode == "dsv41-tf":
+            for nid in ("sp1", "sp2"):
+                unit = ABLIT_UNITS[nid]
+                _ablog_step(f"stopping {unit.replace('.service', '')} on {nid}...")
+                rc, _out, err = _run_ssh_cmd(
+                    nodes[nid], f"systemctl --user stop {unit} || true", timeout=150.0
+                )
+                if rc != 0:
+                    raise RuntimeError(f"stop {unit} on {nid} failed: {err[:200]}")
+            _ablog_step("starting worker on sp1 (MSI Spark)...")
+            rc, _out, err = _run_ssh_cmd(
+                nodes["sp1"],
+                "systemctl --user reset-failed dsv41-tf-rank1.service 2>/dev/null || true; "
+                "systemctl --user start --no-block dsv41-tf-rank1.service",
+                timeout=60.0,
+            )
+            if rc != 0:
+                raise RuntimeError(f"worker start failed rc={rc}: {err[:200]}")
+            _ablog_step("starting head on sp2 (ASUS Spark)...")
+            rc, _out, err = _run_ssh_cmd(
+                nodes["sp2"],
+                "systemctl --user reset-failed dsv41-tf-rank0.service 2>/dev/null || true; "
+                "systemctl --user start --no-block dsv41-tf-rank0.service",
+                timeout=60.0,
+            )
+            if rc != 0:
+                raise RuntimeError(f"head start failed rc={rc}: {err[:200]}")
+            _wait_dsv41_tf_ready(nodes, enabled)
+        else:
+            _ablog_step(f"mode is {active_mode}; unit files updated, restart not needed")
+        ok = True
+        try:
+            run_poll_once()
+        except Exception:
+            pass
+        with MODE_LOCK:
+            ABLIT_SWITCH["done"] = True
+            ABLIT_SWITCH["result"] = enabled
+            ABLIT_SWITCH["error"] = None
+    except Exception as exc:
+        with MODE_LOCK:
+            ABLIT_SWITCH["done"] = True
+            ABLIT_SWITCH["error"] = str(exc)[:300]
+        _ablog_step(f"error: {exc}")
+    finally:
+        with MODE_LOCK:
+            ABLIT_SWITCH["running"] = False
+            if not ok and ABLIT_SWITCH.get("error") is None:
+                ABLIT_SWITCH["error"] = "operation failed"
+
+
 def poll_node(node: Dict[str, Any]) -> Dict[str, Any]:
     now_f = time.time()
     now_ts = int(now_f)
@@ -1555,8 +2103,19 @@ def poll_node(node: Dict[str, Any]) -> Dict[str, Any]:
             continue
 
     result["workloads"] = detect_workloads(node["id"], procs, containers, gpu_apps)
+    kv_cfg: Dict[str, int] = {}
+    for line in sec.get("LLM_KV", []):
+        line = line.strip()
+        if line.startswith("TF_DSV41_CONTEXT="):
+            v = safe_float(line.split("=", 1)[1])
+            if v is not None and v > 0:
+                kv_cfg["context"] = int(v)
+        elif line.startswith("TF_DSV41_POOL_TOKENS="):
+            v = safe_float(line.split("=", 1)[1])
+            if v is not None and v > 0:
+                kv_cfg["pool_tokens"] = int(v)
     has_local_llm = any(w["category"] == "llm" for w in result["workloads"])
-    result["llm_metrics"] = parse_vllm_metrics(node["id"], sec.get("VLLM_METRICS", []), now_f) if has_local_llm else None
+    result["llm_metrics"] = parse_vllm_metrics(node["id"], sec.get("VLLM_METRICS", []), now_f, kv_cfg) if has_local_llm else None
     vw = parse_video_workflow(sec.get("STUDIO_JOBS", []), sec.get("COMFY_INSTANCES", []), gpu_apps)
     result["video_workflow"] = vw
 
@@ -1707,8 +2266,11 @@ def persist_poll_results(results: List[Dict[str, Any]]) -> None:
 
         if now_ts % 300 < POLL_INTERVAL:
             conn.execute("DELETE FROM samples WHERE ts < ?", (cutoff_ts,))
-        if now_ts % 600 < POLL_INTERVAL:
+    if now_ts % 600 < POLL_INTERVAL:
+        try:
             conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+        except Exception:
+            pass
     conn.close()
 
 
@@ -1933,6 +2495,14 @@ class SparkMonitorHandler(BaseHTTPRequestHandler):
             self._send_bytes(raw, gz, "application/json; charset=utf-8", cache_control="no-cache", etag=etag)
             return
 
+        if path == "/api/mode":
+            self._send_json(get_cluster_state())
+            return
+
+        if path == "/api/abliteration":
+            self._send_json(get_abliteration_state())
+            return
+
         if path == "/api/metrics":
             hours = round(max(0.25, min(168.0, float(qs.get("hours", ["6"])[0]))), 2)
             now_f = time.time()
@@ -2029,6 +2599,62 @@ class SparkMonitorHandler(BaseHTTPRequestHandler):
         if path == "/api/poll":
             run_poll_once()
             self._send_json({"ok": True, "ts": int(time.time())})
+            return
+
+        if path == "/api/mode/set":
+            try:
+                body = self._read_json_body()
+            except Exception:
+                self._send_json({"error": "Invalid JSON"}, 400)
+                return
+            mode = (body.get("mode") or "").strip()
+            if mode not in CLUSTER_MODES:
+                self._send_json({"error": f"unknown mode, expected one of {sorted(CLUSTER_MODES)}"}, 400)
+                return
+            with MODE_LOCK:
+                if MODE_SWITCH.get("running") or ABLIT_SWITCH.get("running"):
+                    self._send_json(
+                        {"error": "another cluster operation is already in progress", "switching": _switch_status()},
+                        409,
+                    )
+                    return
+                MODE_SWITCH.update(
+                    {
+                        "running": True, "done": False, "mode": mode,
+                        "started_ts": time.time(), "steps": [],
+                        "error": None, "result": None,
+                    }
+                )
+            threading.Thread(target=_mode_switch_worker, args=(mode,), daemon=True).start()
+            self._send_json({"ok": True, "switching": _switch_status()})
+            return
+
+        if path == "/api/abliteration/set":
+            try:
+                body = self._read_json_body()
+            except Exception:
+                self._send_json({"error": "Invalid JSON"}, 400)
+                return
+            if not isinstance(body.get("enabled"), bool):
+                self._send_json({"error": "enabled must be true or false"}, 400)
+                return
+            enabled = body["enabled"]
+            with MODE_LOCK:
+                if MODE_SWITCH.get("running") or ABLIT_SWITCH.get("running"):
+                    self._send_json(
+                        {"error": "another cluster operation is already in progress", "switching": _ablit_status()},
+                        409,
+                    )
+                    return
+                ABLIT_SWITCH.update(
+                    {
+                        "running": True, "done": False, "enabled": enabled,
+                        "started_ts": time.time(), "steps": [],
+                        "error": None, "result": None,
+                    }
+                )
+            threading.Thread(target=_abliteration_worker, args=(enabled,), daemon=True).start()
+            self._send_json({"ok": True, "switching": _ablit_status()})
             return
 
         if path == "/api/sessions":
