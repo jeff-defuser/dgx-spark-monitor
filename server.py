@@ -395,6 +395,7 @@ COMFY_PROBE_B64 = base64.b64encode(COMFY_PROBE_PY.encode("utf-8")).decode("ascii
 
 REMOTE_PROBE_CMD = (
     "echo '===HOST==='; hostname; uptime -p 2>/dev/null || uptime; cat /proc/loadavg; "
+    "echo '===CPU==='; head -n 1 /proc/stat; "
     "echo '===GPU==='; nvidia-smi --query-gpu=name,temperature.gpu,utilization.gpu,power.draw,clocks.gr --format=csv,noheader,nounits 2>/dev/null || true; "
     "echo '===GPU_APPS==='; nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits 2>/dev/null || true; "
     "echo '===MEM==='; free -m; "
@@ -427,6 +428,7 @@ LLM_HISTORY: Dict[str, Deque[Dict[str, Any]]] = {
     n["id"]: collections.deque(maxlen=60) for n in NODES
 }
 NODE_PATH_STATE: Dict[str, Dict[str, Any]] = {}
+NODE_CPU_PREV: Dict[str, Dict[str, Any]] = {}
 LAST_POLL_TS: float = 0.0
 LAST_POLL_DURATION_MS: int = 0
 POLL_IN_PROGRESS = False
@@ -509,6 +511,7 @@ def init_db() -> None:
                 gpu_clock REAL,
                 gpu_mem_mib REAL,
                 cpu_temp REAL,
+                cpu_pct REAL,
                 load_1m REAL,
                 mem_total_mib REAL,
                 mem_used_mib REAL,
@@ -632,6 +635,10 @@ def init_db() -> None:
         ):
             if col_name not in cols:
                 conn.execute(f"ALTER TABLE vps_samples ADD COLUMN {col_name} {col_decl}")
+        # Migration for databases created before Spark CPU usage sampling existed
+        sample_cols = {row["name"] for row in conn.execute("PRAGMA table_info(samples)").fetchall()}
+        if "cpu_pct" not in sample_cols:
+            conn.execute("ALTER TABLE samples ADD COLUMN cpu_pct REAL")
     conn.close()
 
 
@@ -643,6 +650,20 @@ def safe_float(val: str) -> Optional[float]:
         return float(val)
     except ValueError:
         return None
+
+
+def parse_proc_stat_cpu(line: str) -> List[int]:
+    """Parse the aggregate 'cpu' line from /proc/stat into tick counters."""
+    parts = (line or "").split()
+    if not parts or parts[0] != "cpu":
+        return []
+    ticks: List[int] = []
+    for raw in parts[1:]:
+        try:
+            ticks.append(int(float(raw)))
+        except ValueError:
+            return []
+    return ticks if len(ticks) >= 5 else []
 
 
 def parse_sections(raw: str) -> Dict[str, List[str]]:
@@ -2051,6 +2072,7 @@ def poll_node(node: Dict[str, Any]) -> Dict[str, Any]:
             "mem_mib": 0.0,
         },
         "cpu_temp": None,
+        "cpu_pct": None,
         "memory": {
             "total_mib": None,
             "used_mib": None,
@@ -2154,6 +2176,22 @@ def poll_node(node: Dict[str, Any]) -> Dict[str, Any]:
                 temps.append(c)
     if temps:
         result["cpu_temp"] = round(max(temps), 1)
+
+    cpu_lines = [l.strip() for l in sec.get("CPU", []) if l.strip()]
+    cpu_ticks = parse_proc_stat_cpu(cpu_lines[0]) if cpu_lines else []
+    if cpu_ticks:
+        prev_cpu = NODE_CPU_PREV.get(nid)
+        if prev_cpu and 0.0 < (now_f - prev_cpu.get("ts", 0.0)) <= 900.0:
+            prev_ticks = prev_cpu.get("ticks") or []
+            width = min(8, len(cpu_ticks), len(prev_ticks))
+            if width >= 5:
+                deltas = [cpu_ticks[i] - prev_ticks[i] for i in range(width)]
+                if all(v >= 0 for v in deltas):
+                    total = sum(deltas)
+                    idle = deltas[3] + (deltas[4] if width > 4 else 0)
+                    if total > 0:
+                        result["cpu_pct"] = round(max(0.0, min(100.0, 100.0 * (total - idle) / total)), 1)
+        NODE_CPU_PREV[nid] = {"ts": now_f, "ticks": cpu_ticks}
 
     containers: List[Dict[str, Any]] = []
     for line in sec.get("DOCKER", []):
@@ -2890,9 +2928,9 @@ def persist_poll_results(results: List[Dict[str, Any]]) -> None:
                 """
                 INSERT INTO samples (
                     ts, node_id, online, gpu_temp, gpu_util, gpu_power, gpu_clock,
-                    gpu_mem_mib, cpu_temp, load_1m, mem_total_mib, mem_used_mib,
+                    gpu_mem_mib, cpu_temp, cpu_pct, load_1m, mem_total_mib, mem_used_mib,
                     mem_avail_mib, swap_used_mib, disk_used_pct
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     r["ts"],
@@ -2904,6 +2942,7 @@ def persist_poll_results(results: List[Dict[str, Any]]) -> None:
                     r["gpu"]["clock"],
                     r["gpu"]["mem_mib"],
                     r["cpu_temp"],
+                    r.get("cpu_pct"),
                     r["load"][0],
                     r["memory"]["total_mib"],
                     r["memory"]["used_mib"],
@@ -3029,6 +3068,7 @@ def rebuild_overview_cache() -> None:
                     "load": [None, None, None],
                     "gpu": {"name": "NVIDIA GB10", "temp": None, "util": None, "power": None, "clock": None, "mem_mib": 0},
                     "cpu_temp": None,
+                    "cpu_pct": None,
                     "memory": {"total_mib": None, "used_mib": None, "avail_mib": None, "swap_total_mib": None, "swap_used_mib": None},
                     "disk": {"used_gb": None, "total_gb": None, "used_pct": None},
                     "containers": [],
@@ -3264,7 +3304,7 @@ class SparkMonitorHandler(BaseHTTPRequestHandler):
                 rows = conn.execute(
                     """
                     SELECT ts, online, gpu_temp, gpu_util, gpu_power, gpu_mem_mib,
-                           cpu_temp, load_1m, mem_total_mib, mem_used_mib
+                           cpu_temp, cpu_pct, load_1m, mem_total_mib, mem_used_mib
                     FROM samples
                     WHERE node_id = ? AND ts >= ?
                     ORDER BY ts ASC

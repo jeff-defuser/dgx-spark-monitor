@@ -630,8 +630,13 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
+  .charts-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 1100px) {
+    .charts-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 860px) {
     .charts-grid { grid-template-columns: 1fr; }
+    .charts-grid.four { grid-template-columns: 1fr; }
   }
   .chart-box {
     padding: 10px 12px;
@@ -983,7 +988,7 @@
             <option value="72">Last 3 days</option>
           </select>
         </div>
-        <div class="charts-grid">
+        <div class="charts-grid four">
           <div class="well chart-box">
             <div class="chart-title"><span>GPU Temperature</span><span class="subtle mono">°C</span></div>
             <svg class="sparkline" id="chart-temp" viewBox="0 0 320 105"></svg>
@@ -991,6 +996,10 @@
           <div class="well chart-box">
             <div class="chart-title"><span>GPU Utilization</span><span class="subtle mono">%</span></div>
             <svg class="sparkline" id="chart-util" viewBox="0 0 320 105"></svg>
+          </div>
+          <div class="well chart-box">
+            <div class="chart-title"><span>CPU Usage</span><span class="subtle mono">%</span></div>
+            <svg class="sparkline" id="chart-cpu" viewBox="0 0 320 105"></svg>
           </div>
           <div class="well chart-box">
             <div class="chart-title"><span>Unified RAM Used</span><span class="subtle mono">GiB</span></div>
@@ -1592,7 +1601,7 @@ function renderNodes(nodes) {
             <div class="well metric-box">
               <div class="metric-label">GPU Temp</div>
               <div class="metric-val ${tempClass(n.gpu.temp)}">${n.gpu.temp != null ? n.gpu.temp.toFixed(0) + '°C' : '—'}</div>
-              <div class="metric-sub">CPU ${n.cpu_temp != null ? n.cpu_temp.toFixed(0) + '°C' : '—'}</div>
+              <div class="metric-sub">CPU ${n.cpu_temp != null ? n.cpu_temp.toFixed(0) + '°C' : '—'}${n.cpu_pct != null ? ' · ' + n.cpu_pct.toFixed(0) + '%' : ''}</div>
             </div>
             <div class="well metric-box">
               <div class="metric-label">GPU Util</div>
@@ -1992,6 +2001,7 @@ async function loadMetrics() {
     const s = data.series || {};
     drawChart('chart-temp', s.sp1 || [], s.sp2 || [], r => r.gpu_temp, 20, 95, v => v.toFixed(0) + '°');
     drawChart('chart-util', s.sp1 || [], s.sp2 || [], r => r.gpu_util, 0, 100, v => v.toFixed(0) + '%');
+    drawChart('chart-cpu', s.sp1 || [], s.sp2 || [], r => r.cpu_pct, 0, 100, v => v.toFixed(0) + '%');
     drawChart('chart-ram', s.sp1 || [], s.sp2 || [], r => r.mem_used_mib != null ? r.mem_used_mib / 1024 : null, 0, 128, v => v.toFixed(0) + 'G');
   } catch (e) {}
 }
