@@ -5,8 +5,8 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:/koolshare/bin
 export LC_ALL=C
 
-VPS_V4="158.247.197.186"
-VPS_V6="2401:c080:1c01:c1c:5400:7ff:fe31:f4c6"
+VPS_V4="203.0.113.10"
+VPS_V6="2001:db8::10"
 
 echo "===ROUTER==="
 MODEL=$(nvram get model_name 2>/dev/null)

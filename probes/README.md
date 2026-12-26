@@ -23,6 +23,16 @@ scanner statistics from the last 24 hours of the ssh journal, and Fail2ban sshd
 jail data. CPU %, throughput, and disk rates are computed server-side from
 counter deltas.
 
+The probe also emits an `===EGRESS===` block: Xray `freedom` outbound settings
+and sockopt (no credentials/UUIDs), routing `domainStrategy`, direct IPv4/IPv6
+egress addresses, established outbound TCP/443 peer counts split IPv4/IPv6, and
+recent Xray dial/DNS/error journal lines. It also prints the VPS timezone,
+`/etc/resolv.conf` nameservers, Xray `dns` and `log` config blocks, today's
+count of `failed to resolve` errors, an hourly breakdown of those errors
+(`ERR_HOURLY`), the last five Xray log lines from the past hour
+(`XRAY_LOG_TAIL`), and surrounding log lines for recent `failed to resolve`
+errors (`ERR_CTX`).
+
 ### Fail2ban helper
 
 The Fail2ban socket is root-only, so a small root-owned wrapper is installed at
@@ -41,6 +51,21 @@ parses the SSH journal with Python on the VPS: one event per SSH connection
 in the window and loopback addresses. It emits aggregate counts, top source IPs,
 top usernames and the last Fail2ban Ban/Unban events. No raw logs are sent to
 the browser.
+
+### Xray egress helper
+
+`/etc/xray/config.json` is root-only (`root:xray`, 0640), so a read-only helper
+is installed at `/usr/local/lib/vps-xray-egress-probe.sh` (0755) and allowed for
+`monitor` in `/etc/sudoers.d/monitor-vps-probe`:
+
+```text
+monitor ALL=(root) NOPASSWD: /usr/local/lib/vps-xray-egress-probe.sh
+```
+
+The helper prints only `FREEDOM=...` for freedom outbounds,
+`DOMAIN_STRATEGY=...`, and the sanitized Xray `dns`/`log` config blocks. It does
+not print UUIDs or inbound credentials. The probe calls it via `sudo -n` when it
+cannot read the config directly.
 
 ## ASUS router (`router-monitor-probe.sh`)
 

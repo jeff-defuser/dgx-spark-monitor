@@ -261,3 +261,43 @@ print("F2B_RECENT=" + json.dumps(f2b_events, separators=(",", ":")))
 print("F2B_LOG_BAN_COUNT=%d" % ban_count)
 print("F2B_LOG_UNBAN_COUNT=%d" % unban_count)
 PY
+
+echo "===EGRESS==="
+CFG=/usr/local/etc/xray/config.json
+[ -r "$CFG" ] || CFG=/etc/xray/config.json
+if [ -r "$CFG" ]; then
+  python3 - "$CFG" <<'PY' 2>/dev/null || echo "CFG_PARSE_ERR"
+import json,sys
+d=json.load(open(sys.argv[1]))
+for ob in d.get("outbounds",[]):
+    if ob.get("protocol")=="freedom":
+        ssx=(ob.get("streamSettings") or {}).get("sockopt",{})
+        print("FREEDOM="+json.dumps({"tag":ob.get("tag"),"settings":ob.get("settings"),"sockopt":ssx},ensure_ascii=False,separators=(",",":")))
+print("DOMAIN_STRATEGY="+str((d.get("routing") or {}).get("domainStrategy","")))
+print("DNS_CFG="+json.dumps(d.get("dns"),ensure_ascii=False,separators=(",",":")))
+print("LOG_CFG="+json.dumps(d.get("log"),ensure_ascii=False,separators=(",",":")))
+PY
+else
+  EG=$(sudo -n /usr/local/lib/vps-xray-egress-probe.sh 2>/dev/null)
+  if [ -n "$EG" ]; then
+    printf '%s\n' "$EG"
+  else
+    echo "CFG_UNREADABLE=$CFG"
+  fi
+fi
+echo "EGRESS_V4=$(curl -4 -m 5 -s https://ifconfig.co 2>/dev/null | head -1)"
+echo "EGRESS_V6=$(curl -6 -m 5 -s https://ifconfig.co 2>/dev/null | head -1)"
+read V4 V6 <<EOF
+$(ss -Htn state established 2>/dev/null | awk '$4 ~ /:443$/ { if ($4 ~ /^\[/) v6++; else v4++ } END{print v4+0, v6+0}')
+EOF
+echo "OUT_443_V4=$V4"
+echo "OUT_443_V6=$V6"
+echo "XRAY_ERR_TAIL:"
+journalctl -u xray --since "today" --no-pager 2>/dev/null | grep -iE 'dial|dns|error|ipv6|no route|timeout' | tail -40 | sed 's/^/  /'
+
+echo "TZ=$(date '+%F %T %Z %z')"
+echo "RESOLV=$(grep -v '^#' /etc/resolv.conf 2>/dev/null | tr '\n' ';')"
+echo "ERRS_TODAY=$(journalctl -u xray --since today --no-pager 2>/dev/null | grep -c 'failed to resolve')"
+echo "ERR_HOURLY=$(journalctl -u xray --since today --no-pager 2>/dev/null | grep 'failed to resolve' | awk '{print substr($3,1,2)}' | sort | uniq -c | tr '\n' ' ')"
+echo "XRAY_LOG_TAIL=$(journalctl -u xray --since '1 hour ago' --no-pager 2>/dev/null | tail -5 | tr '\n' '|')"
+echo "ERR_CTX=$(journalctl -u xray --since today --no-pager 2>/dev/null | grep -B1 -A1 'failed to resolve' | tail -20 | tr '\n' '|')"

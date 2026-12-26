@@ -1,4 +1,6 @@
-# DGX Spark 监控面板（NeXTSTEP 风格）
+# Monitor All（NeXTSTEP 风格）
+
+*原名 **DGX Spark Monitor**。*
 
 <p align="center">
   <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="README.zh-TW.md">繁體中文</a>
@@ -6,12 +8,12 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/Version-v1.0.1-goldenrod.svg" alt="Version: v1.0.1">
+  <img src="https://img.shields.io/badge/Version-v1.5-goldenrod.svg" alt="Version: v1.5">
   <img src="https://img.shields.io/badge/Runtime-Python%203.8%2B%20Stdlib%20%2B%20SQLite3-3776AB.svg" alt="Runtime: Python 3.8+ Stdlib + SQLite3">
-  <img src="https://img.shields.io/badge/Hardware-NVIDIA%20DGX%20Spark%20(GB10)-76B900.svg" alt="Hardware: NVIDIA DGX Spark GB10">
+  <img src="https://img.shields.io/badge/Hardware-NVIDIA%20DGX%20Spark%20(GB10)%20%2B%20VPS-76B900.svg" alt="Hardware: NVIDIA DGX Spark GB10 + VPS">
 </p>
 
-**面向 NVIDIA DGX Spark（GB10）集群的零依赖拉取式监控面板，界面采用经典 NeXTSTEP 工作站风格。**
+**面向 NVIDIA DGX Spark（GB10）集群、VPS 节点与 ASUS 路由器代理健康状态的零依赖拉取式监控面板，界面采用经典 NeXTSTEP 工作站风格。**
 
 本程序运行在 Synology NAS 或任意 Linux 主机上，仅依赖 Python 3.8+ 标准库和 SQLite3。GPU 节点上无需安装任何客户端程序。不需要 Docker、Node.js、`pip` 第三方包或外部 CDN。
 
@@ -44,10 +46,14 @@ flowchart LR
     Browser["浏览器\nstatic/index.html（NeXTSTEP 界面）"]
     SP1["DGX Spark 节点 1 (sp1)\n局域网 / Tailscale 自动切换"]
     SP2["DGX Spark 节点 2 (sp2)\n局域网 / Tailscale 自动切换"]
+    VPS["VPS 节点\nXray · SSH 扫描统计 · Fail2ban"]
+    RTR["ASUS 路由器\nfancyss 健康 · ICMP 延迟"]
 
     NAS -- "SSH ControlMaster\n（每 15 秒 1 次复用探测）" --> SP1
     NAS -- "SSH ControlMaster\n（每 15 秒 1 次复用探测）" --> SP2
-    Browser -- "GET /api/overview（Gzip + ETag 304）\nGET /api/metrics（降采样历史）\n/api/sessions 与 /api/schedules" --> NAS
+    NAS -- "受限命令 SSH\n（vps-monitor-probe.sh）" --> VPS
+    NAS -- "受限命令 SSH\n（router-monitor-probe.sh）" --> RTR
+    Browser -- "GET /api/overview · /api/metrics\nGET /api/vps/summary · /api/vps/metrics\n/api/sessions 与 /api/schedules" --> NAS
 ```
 
 后台轮询线程每隔 15 秒对每个节点并发执行一条复用的 SSH 探测命令：
@@ -61,7 +67,7 @@ flowchart LR
 
 ## 3. 演进过程：每一步为什么做、怎么做
 
-`server.py` 的 2,245 行代码并非一次写完，而是根据真实使用中暴露的瓶颈，分四个阶段逐步迭代出来的。
+`server.py`（3,699 行）和 `static/index.html`（3,900 行）并非一次写完，而是根据真实使用中暴露的瓶颈，分五个阶段逐步迭代出来的。
 
 ### 第一阶段（`v0.1` · 约 1,242 行）：拉取式硬件监控与工作负载记录底座
 - **为什么做：** 需要在不在 GPU 节点安装任何服务的前提下，从 NAS 持续观测两台 Spark 的资源占用和运行历史。
@@ -95,6 +101,15 @@ flowchart LR
   - 将别名选择改为确定性评分排序（优先含 `/` 的仓库名 → 已知模型家族名 → 含大写字母的规范名称 → 长度最长者）。
   - 将容器匹配扩展为同时比对所有 `--served-model-name` 别名；为 `--headless` 从节点补充 `TP2` 与 `rank 1 worker` 标识；并将前端页脚标签 `DFlash` 改为通用的 `Spec`。
 - **成果：** 此后切换任何模型或端口，节点卡片和 LLM 引擎遥测均会自动识别并准确展示，不再出现重复容器条目。
+
+### 第五阶段（`v1.5` · Monitor All）：VPS、路由器、安全遥测与 NeXTSTEP 视觉重构
+- **为什么做：** 在同时运维 Spark 集群、海外 VPS 代理和 ASUS 路由器后，需要把 Xray 状态、`fancyss` 故障转移、路由器到 VPS 的延迟、SSH 扫描与 Fail2ban 封禁以及按套餐估算的费用集中到同一个界面。
+- **怎么做：**
+  - 将项目更名为 **Monitor All**，新增 **VPS** 标签页，并配套只读受限 SSH 探测脚本（`probes/vps-monitor-probe.sh`、`probes/router-monitor-probe.sh`、`probes/vps-fail2ban-probe.sh`、`probes/vps-xray-egress-probe.sh`）。
+  - 新增 **SSH 扫描与 Fail2ban** 面板，仅返回聚合统计与最近封禁/解封事件（不向浏览器发送原始日志）。
+  - 新增 **Xray**、**`fancyss` 健康检查**、**路由器 ICMP 延迟**、**CPU 使用率采样与持久化**，以及无需云厂商 API Key 的**按套餐费率费用估算**。
+  - 新增 **Hardware Telemetry** CPU 图表，并以 NeXTSTEP 风格重绘 VPS 与 DGX Sparks 页面图表及 `sing-box` 标签。
+- **成果：** 用同一个零依赖面板统一观测 DGX Spark 集群、VPS 与路由器链路。探测脚本部署说明见 [`probes/README.md`](probes/README.md)。
 
 ---
 
@@ -135,8 +150,8 @@ flowchart LR
 
 ### 1. 在 NAS 或 Linux 主机克隆仓库
 ```bash
-git clone https://github.com/jeff-defuser/dgx-spark-monitor.git
-cd dgx-spark-monitor
+git clone https://github.com/jeff-defuser/Monitor-All.git
+cd Monitor-All
 ```
 
 ### 2. 配置节点信息
@@ -174,9 +189,9 @@ ssh -i ~/.ssh/id_ed25519 user@<node-ip> hostname
 ### 开机自启
 - **Synology NAS（DSM）：** 控制面板 → 任务计划 → 新增 → 触发的任务 → 用户定义的脚本（开机）：
   ```sh
-  /path/to/dgx-spark-monitor/spark-monitor-ctl.sh start
+  /path/to/Monitor-All/spark-monitor-ctl.sh start
   ```
-- **Linux（`systemd`）：** 新建服务单元运行 `python3 /path/to/dgx-spark-monitor/server.py`，并设置 `Restart=on-failure`。
+- **Linux（`systemd`）：** 新建服务单元运行 `python3 /path/to/Monitor-All/server.py`，并设置 `Restart=on-failure`。
 
 ---
 
@@ -187,6 +202,8 @@ ssh -i ~/.ssh/id_ed25519 user@<node-ip> hostname
 | `GET /` | 监控面板首页（Gzip + ETag 缓存） |
 | `GET /api/overview` | 实时节点状态、工作负载、vLLM 遥测与 ComfyUI/Studio 工作流（Gzip + ETag） |
 | `GET /api/metrics?hours=6` | 降采样历史时序数据（`0.25`–`168` 小时，每节点最多 160 个点） |
+| `GET /api/vps/summary` | 实时 VPS、Xray、SSH 扫描、Fail2ban、路由器 `fancyss` 及费用估算摘要 |
+| `GET /api/vps/metrics` | VPS 历史时序指标 |
 | `GET / POST / PATCH / DELETE /api/sessions` | 实验历史记录（自动采集 + 手动备注/标签） |
 | `GET / POST / PATCH / DELETE /api/schedules` | 集群实验排程管理 |
 | `POST /api/poll` | 立即触发一次即时轮询 |
@@ -197,10 +214,16 @@ ssh -i ~/.ssh/id_ed25519 user@<node-ip> hostname
 ## 9. 仓库目录结构
 
 ```text
-dgx-spark-monitor/
+Monitor-All/
 ├── server.py               # 轮询器、SSH 探测、指标解析、SQLite 存储与 HTTP API
 ├── static/
-│   └── index.html          # 单文件 NeXTSTEP 前端（样式、SVG 图表、隐私模式）
+│   └── index.html          # 单文件 NeXTSTEP 前端（DGX Sparks 与 VPS 标签页、SVG 图表、隐私模式）
+├── probes/                 # VPS / 路由器只读受限 SSH 探测脚本与部署说明
+│   ├── README.md
+│   ├── router-monitor-probe.sh
+│   ├── vps-fail2ban-probe.sh
+│   ├── vps-monitor-probe.sh
+│   └── vps-xray-egress-probe.sh
 ├── spark-monitor-ctl.sh    # 启动 / 停止 / 重启 / 状态管理脚本（含日志轮转）
 ├── config.example.json     # 配置模板（复制为 config.json 后修改）
 ├── README.md               # 英文文档

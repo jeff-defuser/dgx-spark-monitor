@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-DGX Spark Monitor - Lightweight NAS/Linux-hosted monitor, experiment history, and schedule server.
+Monitor All (formerly DGX Spark Monitor) - Lightweight NAS/Linux-hosted monitor, experiment history, and schedule server.
 Zero external dependencies (Python 3.8+ standard library + SQLite3).
-Polls NVIDIA DGX Spark nodes over multiplexed SSH (LAN with automatic Tailscale failover).
+Polls NVIDIA DGX Spark nodes, a VPS, and an ASUS router over SSH (LAN with automatic Tailscale failover for Sparks).
 """
 
 import base64

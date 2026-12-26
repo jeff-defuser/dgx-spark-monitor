@@ -1,4 +1,6 @@
-# DGX Spark Monitor (NeXTSTEP Edition)
+# Monitor All (NeXTSTEP Edition)
+
+*Formerly **DGX Spark Monitor**.*
 
 <p align="center">
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a>
@@ -6,12 +8,12 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/Version-v1.0.1-goldenrod.svg" alt="Version: v1.0.1">
+  <img src="https://img.shields.io/badge/Version-v1.5-goldenrod.svg" alt="Version: v1.5">
   <img src="https://img.shields.io/badge/Runtime-Python%203.8%2B%20Stdlib%20%2B%20SQLite3-3776AB.svg" alt="Runtime: Python 3.8+ Stdlib + SQLite3">
-  <img src="https://img.shields.io/badge/Hardware-NVIDIA%20DGX%20Spark%20(GB10)-76B900.svg" alt="Hardware: NVIDIA DGX Spark GB10">
+  <img src="https://img.shields.io/badge/Hardware-NVIDIA%20DGX%20Spark%20(GB10)%20%2B%20VPS-76B900.svg" alt="Hardware: NVIDIA DGX Spark GB10 + VPS">
 </p>
 
-**A zero-dependency, pull-based monitoring dashboard for NVIDIA DGX Spark (GB10) clusters, styled after a classic NeXTSTEP workstation.**
+**A zero-dependency, pull-based monitoring dashboard for NVIDIA DGX Spark (GB10) clusters, VPS nodes, and ASUS router proxy health, styled after a classic NeXTSTEP workstation.**
 
 Runs on a Synology NAS or any Linux host using only Python 3.8+ standard library and SQLite3. Installs nothing on the GPU nodes. No Docker, no Node.js, no `pip` packages, and no external CDNs.
 
@@ -44,10 +46,14 @@ flowchart LR
     Browser["Web Browser\nstatic/index.html (NeXTSTEP UI)"]
     SP1["DGX Spark Node 1 (sp1)\nLAN / Tailscale Failover"]
     SP2["DGX Spark Node 2 (sp2)\nLAN / Tailscale Failover"]
+    VPS["VPS Node\nXray · SSH Scanners · Fail2ban"]
+    RTR["ASUS Router\nfancyss Health · ICMP Ping"]
 
     NAS -- "SSH ControlMaster\n(1 multiplexed probe / 15s)" --> SP1
     NAS -- "SSH ControlMaster\n(1 multiplexed probe / 15s)" --> SP2
-    Browser -- "GET /api/overview (Gzip + ETag 304)\nGET /api/metrics (downsampled)\n/api/sessions & /api/schedules" --> NAS
+    NAS -- "Forced-Command SSH\n(vps-monitor-probe.sh)" --> VPS
+    NAS -- "Forced-Command SSH\n(router-monitor-probe.sh)" --> RTR
+    Browser -- "GET /api/overview · /api/metrics\nGET /api/vps/summary · /api/vps/metrics\n/api/sessions & /api/schedules" --> NAS
 ```
 
 Every 15 seconds, a background poller thread runs one multiplexed SSH command per node in parallel:
@@ -61,7 +67,7 @@ Every 15 seconds, a background poller thread runs one multiplexed SSH command pe
 
 ## 3. Step-by-Step Build History (Why & How Each Stage Happened)
 
-We did not write all 2,245 lines of `server.py` at once. The monitor grew in four clear stages, each driven by a concrete operational bottleneck.
+We did not write `server.py` (3,699 lines) and `static/index.html` (3,900 lines) at once. The monitor grew in five clear stages, each driven by a concrete operational bottleneck.
 
 ### Stage 1 (`v0.1` · ~1,242 lines): Pull-Based Hardware & Workload Foundation
 - **Why:** We needed a reliable view of both Sparks from the NAS without installing agents on the GPU hosts.
@@ -95,6 +101,15 @@ We did not write all 2,245 lines of `server.py` at once. The monitor grew in fou
   - Replaced length-only alias selection with deterministic ranking (prefers `org/model` slash → known model family → mixed/uppercase canonical name → length).
   - Matched Docker containers against all `--served-model-name` aliases, added `TP2` and `rank 1 worker` labels for `--headless` worker nodes, and renamed the UI footer label from `DFlash` to `Spec`.
 - **Result:** Switching models or ports now updates both node cards and live LLM telemetry automatically, with zero duplicate container entries.
+
+### Stage 5 (`v1.5` · Monitor All): VPS, Router, Security Telemetry & NeXTSTEP Visual Redesign
+- **Why:** Operating the Sparks alongside an overseas VPS proxy and ASUS router meant checking separate tools for Xray health, `fancyss` failover status, router-to-VPS latency, SSH brute-force activity, Fail2ban bans, and monthly plan-rate cost estimates.
+- **How:**
+  - Renamed the dashboard to **Monitor All** and added a **VPS** scope tab backed by read-only forced-command SSH probes (`probes/vps-monitor-probe.sh`, `probes/router-monitor-probe.sh`, `probes/vps-fail2ban-probe.sh`, and `probes/vps-xray-egress-probe.sh`).
+  - Added **SSH Scanner & Fail2ban** telemetry with aggregate journal statistics and recent Ban/Unban events (no raw logs sent to the browser).
+  - Added **Xray**, **`fancyss` health**, **router ICMP latency**, **CPU usage sampling & persistence**, and a **plan-rate estimated charge** breakdown (no cloud API key required).
+  - Added the **Hardware Telemetry** CPU chart and redesigned the VPS and DGX Sparks views with NeXTSTEP visual diagrams, charts, and `sing-box` labels.
+- **Result:** One zero-dependency dashboard now covers the DGX Spark cluster, VPS, and router link with read-only probes. See [`probes/README.md`](probes/README.md) for probe setup details.
 
 ---
 
@@ -135,8 +150,8 @@ These lessons came directly from real failures observed while operating the clus
 
 ### 1. Clone on Your NAS or Linux Host
 ```bash
-git clone https://github.com/jeff-defuser/dgx-spark-monitor.git
-cd dgx-spark-monitor
+git clone https://github.com/jeff-defuser/Monitor-All.git
+cd Monitor-All
 ```
 
 ### 2. Configure Your Nodes
@@ -174,9 +189,9 @@ Open `http://<monitor-host>:8765/` in your browser.
 ### Running on Boot
 - **Synology NAS (DSM):** Control Panel → Task Scheduler → Create → Triggered Task → User-defined script (Boot-up):
   ```sh
-  /path/to/dgx-spark-monitor/spark-monitor-ctl.sh start
+  /path/to/Monitor-All/spark-monitor-ctl.sh start
   ```
-- **Linux (`systemd`):** Create a service running `python3 /path/to/dgx-spark-monitor/server.py` with `Restart=on-failure`.
+- **Linux (`systemd`):** Create a service running `python3 /path/to/Monitor-All/server.py` with `Restart=on-failure`.
 
 ---
 
@@ -187,6 +202,8 @@ Open `http://<monitor-host>:8765/` in your browser.
 | `GET /` | Dashboard UI (Gzip + ETag cached) |
 | `GET /api/overview` | Live node telemetry, workloads, vLLM metrics, and ComfyUI/Studio state (Gzip + ETag) |
 | `GET /api/metrics?hours=6` | Downsampled historical time-series (`0.25`–`168` hours, max 160 points/node) |
+| `GET /api/vps/summary` | Live VPS, Xray, SSH scanner, Fail2ban, router `fancyss`, and estimated charge summary |
+| `GET /api/vps/metrics` | Historical VPS time-series metrics |
 | `GET / POST / PATCH / DELETE /api/sessions` | Experiment history log (auto-tracked + manual notes/tags) |
 | `GET / POST / PATCH / DELETE /api/schedules` | Cluster schedule planner |
 | `POST /api/poll` | Trigger an immediate out-of-cycle poll |
@@ -197,10 +214,16 @@ Open `http://<monitor-host>:8765/` in your browser.
 ## 9. Repository Layout
 
 ```text
-dgx-spark-monitor/
+Monitor-All/
 ├── server.py               # Poller, SSH probe, parsers, SQLite persistence, HTTP API
 ├── static/
-│   └── index.html          # Single-file NeXTSTEP UI (CSS, SVG charts, Privacy Mode)
+│   └── index.html          # Single-file NeXTSTEP UI (DGX Sparks & VPS tabs, SVG charts, Privacy Mode)
+├── probes/                 # Read-only forced-command SSH probes & setup guide for VPS/router
+│   ├── README.md
+│   ├── router-monitor-probe.sh
+│   ├── vps-fail2ban-probe.sh
+│   ├── vps-monitor-probe.sh
+│   └── vps-xray-egress-probe.sh
 ├── spark-monitor-ctl.sh    # Start / stop / restart / status wrapper with log rotation
 ├── config.example.json     # Template configuration (copy to config.json)
 ├── README.md               # English documentation
